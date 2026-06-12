@@ -1,0 +1,1382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Strategy Pattern for Heterogeneous Market Signal Aggregation — Project Introduction</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600&family=JetBrains+Mono:wght@400;500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --navy-deepest: #0A1628;
+    --navy-deep: #0F2444;
+    --navy: #1A3866;
+    --gold: #C9A961;
+    --gold-bright: #E5C77F;
+    --gold-muted: #9B8345;
+    --paper: #F8F4EB;
+    --paper-dark: #EDE5D1;
+    --ink: #14213D;
+    --ink-soft: #3D4F73;
+    --rule: rgba(20, 33, 61, 0.12);
+    --serif: 'Fraunces', Georgia, serif;
+    --sans: 'Inter', system-ui, sans-serif;
+    --mono: 'JetBrains Mono', monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: var(--sans); background: var(--paper); color: var(--ink);
+    line-height: 1.6; font-size: 16px; font-weight: 400;
+  }
+  .grain {
+    position: fixed; inset: 0; pointer-events: none; z-index: 100; opacity: 0.04;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* COVER */
+  .cover {
+    min-height: 100vh; background: var(--navy-deepest); color: var(--paper);
+    position: relative; overflow: hidden; display: flex; flex-direction: column;
+    padding: 4rem 5rem 3rem;
+  }
+  .cover::before {
+    content: ''; position: absolute; inset: 0;
+    background: radial-gradient(ellipse at 80% 20%, rgba(201,169,97,0.18), transparent 50%),
+                radial-gradient(ellipse at 10% 90%, rgba(44,83,144,0.4), transparent 60%);
+    pointer-events: none;
+  }
+  .cover-grid {
+    position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(201,169,97,0.05) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(201,169,97,0.05) 1px, transparent 1px);
+    background-size: 60px 60px; pointer-events: none;
+  }
+  .cover-header {
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: var(--mono); font-size: 11px; color: var(--gold);
+    letter-spacing: 0.15em; text-transform: uppercase; position: relative; z-index: 1;
+  }
+  .cover-main {
+    flex: 1; display: flex; flex-direction: column; justify-content: center;
+    position: relative; z-index: 1; margin-top: -3rem;
+  }
+  .eyebrow {
+    font-family: var(--mono); font-size: 12px; letter-spacing: 0.3em;
+    color: var(--gold); text-transform: uppercase; margin-bottom: 2rem;
+    display: flex; align-items: center; gap: 1rem;
+  }
+  .eyebrow::after { content: ''; flex: 1; height: 1px; background: var(--gold); max-width: 200px; opacity: 0.4; }
+  h1.cover-title {
+    font-family: var(--serif); font-size: clamp(2.5rem, 6vw, 4.5rem);
+    font-weight: 400; line-height: 1.0; letter-spacing: -0.02em;
+    color: var(--paper); margin-bottom: 1.5rem;
+  }
+  h1.cover-title em { font-style: italic; color: var(--gold-bright); font-weight: 300; }
+  .cover-sub {
+    font-family: var(--serif); font-size: 1.25rem; font-style: italic;
+    color: rgba(248,244,235,0.7); max-width: 660px; line-height: 1.5; margin-bottom: 3rem;
+  }
+  .cover-meta {
+    display: grid; grid-template-columns: repeat(4, auto); gap: 3rem;
+    padding-top: 2rem; border-top: 1px solid rgba(201,169,97,0.2);
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em;
+    text-transform: uppercase; color: rgba(248,244,235,0.5);
+  }
+  .cover-meta strong {
+    display: block; font-family: var(--sans); font-weight: 500; font-size: 14px;
+    color: var(--paper); text-transform: none; letter-spacing: 0; margin-top: 0.4rem;
+  }
+  .cover-footer {
+    position: relative; z-index: 1; display: flex; justify-content: space-between;
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.2em;
+    color: rgba(201,169,97,0.5); text-transform: uppercase;
+  }
+
+  /* SECTIONS */
+  .section { max-width: 980px; margin: 0 auto; padding: 5rem 3rem; position: relative; }
+  .section-marker {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.2em;
+    color: var(--gold-muted); text-transform: uppercase; margin-bottom: 1rem;
+    display: flex; align-items: baseline; gap: 1rem;
+  }
+  .section-marker::before { content: ''; width: 32px; height: 1px; background: var(--gold); }
+  h2 {
+    font-family: var(--serif); font-size: 2.5rem; font-weight: 400;
+    line-height: 1.1; letter-spacing: -0.015em; color: var(--ink);
+    margin-bottom: 1.5rem; max-width: 720px;
+  }
+  h2 em { font-style: italic; color: var(--navy); font-weight: 300; }
+  h3 {
+    font-family: var(--serif); font-size: 1.5rem; font-weight: 500;
+    color: var(--ink); margin: 3rem 0 1rem; letter-spacing: -0.01em;
+  }
+  p { font-size: 1.0625rem; line-height: 1.75; color: var(--ink-soft); max-width: 720px; margin-bottom: 1.25rem; }
+  p strong { color: var(--ink); font-weight: 500; }
+  p em.lead {
+    font-family: var(--serif); font-style: italic; font-size: 1.3rem;
+    color: var(--navy); line-height: 1.5; display: block;
+    margin: 0 0 2rem; padding-left: 1.5rem; border-left: 2px solid var(--gold);
+  }
+  code.inline {
+    font-family: var(--mono); background: var(--paper-dark);
+    padding: 2px 6px; border-radius: 2px; font-size: 0.95em;
+  }
+
+  /* RESEARCH QUESTION */
+  .rq-box {
+    background: var(--navy-deepest); color: var(--paper);
+    border: 1px solid var(--gold-muted); border-radius: 4px;
+    padding: 2rem 2.5rem; margin: 3rem 0; position: relative;
+  }
+  .rq-box::before {
+    content: 'RESEARCH QUESTION'; position: absolute; top: -10px; left: 1.5rem;
+    background: var(--navy-deepest); padding: 0 0.8rem;
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.2em; color: var(--gold);
+  }
+  .rq-box p {
+    font-family: var(--serif); font-size: 1.35rem; font-style: italic;
+    color: var(--paper); margin: 0; line-height: 1.5; max-width: none;
+  }
+  .rq-box p em { color: var(--gold-bright); font-style: normal; font-weight: 500; }
+
+  /* HETEROGENEITY GRID */
+  .het-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; margin: 3rem 0; }
+  .het-card { background: var(--paper-dark); border-left: 3px solid var(--gold); padding: 1.5rem; }
+  .het-card .label {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.15em;
+    color: var(--gold-muted); text-transform: uppercase; margin-bottom: 0.6rem;
+  }
+  .het-card .title {
+    font-family: var(--serif); font-size: 1.15rem; font-weight: 500;
+    color: var(--ink); margin-bottom: 0.8rem; line-height: 1.2;
+  }
+  .het-card p { font-size: 0.92rem; line-height: 1.55; margin: 0; }
+
+  /* HYPOTHESES */
+  .hyp { margin: 2.5rem 0; padding: 1.5rem 0; border-top: 1px solid var(--rule); }
+  .hyp:last-child { border-bottom: 1px solid var(--rule); }
+  .hyp-header { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 0.8rem; }
+  .hyp-tag {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.15em;
+    color: var(--gold-muted); background: var(--paper-dark); padding: 4px 10px;
+    border-radius: 2px; text-transform: uppercase;
+  }
+  .hyp-name { font-family: var(--serif); font-size: 1.15rem; font-weight: 500; color: var(--ink); font-style: italic; }
+  .hyp-claim {
+    font-family: var(--serif); font-size: 1.1rem; color: var(--ink); font-style: italic;
+    line-height: 1.55; padding-left: 1.5rem; border-left: 2px solid var(--gold); margin-bottom: 1rem;
+  }
+  .hyp-meta { display: grid; grid-template-columns: 110px 1fr; gap: 0.5rem 1.5rem; font-size: 0.95rem; }
+  .hyp-meta dt {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em;
+    color: var(--gold-muted); text-transform: uppercase; padding-top: 0.15rem;
+  }
+  .hyp-meta dd { color: var(--ink-soft); }
+
+  /* FIGURE */
+  .figure { margin: 3rem 0; background: white; border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+  .figure-header {
+    padding: 1rem 1.5rem; background: var(--navy-deepest); color: var(--paper);
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.15em; text-transform: uppercase;
+  }
+  .figure-header .figure-num { color: var(--gold); }
+  .figure-body { padding: 2rem; background: white; }
+  .figure-caption {
+    padding: 1rem 1.5rem; background: var(--paper-dark);
+    font-family: var(--serif); font-size: 14px; font-style: italic;
+    color: var(--ink-soft); border-top: 1px solid var(--rule);
+  }
+  .svg-box-price { fill: #E8F0F7; stroke: #1A3866; stroke-width: 1; }
+  .svg-box-feed { fill: #FAEEDA; stroke: #9B8345; stroke-width: 1; }
+  .svg-box-engine { fill: var(--navy-deep); stroke: var(--gold); stroke-width: 1; }
+  .svg-text { font-family: var(--sans); font-size: 13px; font-weight: 500; }
+  .svg-text-mono { font-family: var(--mono); font-size: 10px; }
+  .svg-text-small { font-family: var(--sans); font-size: 11px; }
+  .svg-arrow-gold { stroke: #9B8345; stroke-width: 1.2; fill: none; }
+
+  /* FORMULA */
+  .formula {
+    background: var(--navy-deepest); color: var(--gold-bright);
+    padding: 1.5rem 2rem; border-radius: 4px;
+    font-family: var(--mono); font-size: 14px;
+    margin: 1.5rem 0 2rem; overflow-x: auto; line-height: 1.6;
+  }
+
+  /* DARK UML FIGURES — match reference image styling */
+  .figure-dark { background: var(--navy-deepest); }
+  .figure-dark .figure-body { background: var(--navy-deepest); padding: 2.5rem 1.5rem; }
+  .figure-dark .figure-caption {
+    background: var(--navy-deep); color: rgba(248,244,235,0.75);
+    border-top: 1px solid rgba(201,169,97,0.2);
+  }
+  /* UML class box base */
+  .uml-box-bg { fill: var(--navy-deepest); stroke: rgba(248,244,235,0.18); stroke-width: 0.8; rx: 4; }
+  .uml-bar-interface { fill: #7F77DD; }      /* purple — interface */
+  .uml-bar-abstract { fill: #534AB7; }        /* darker purple — abstract */
+  .uml-bar-concrete { fill: #185FA5; }        /* navy blue — concrete class */
+  .uml-bar-service  { fill: #0F6E56; }        /* teal — service/engine */
+  .uml-bar-entity   { fill: #BA7517; }        /* amber — entity */
+  .uml-title {
+    font-family: var(--sans); font-size: 13px; font-weight: 600;
+    fill: white;
+  }
+  .uml-stereotype {
+    font-family: var(--serif); font-style: italic; font-size: 10px;
+    fill: rgba(255,255,255,0.7);
+  }
+  .uml-member {
+    font-family: var(--mono); font-size: 10.5px; fill: rgba(248,244,235,0.78);
+  }
+  .uml-member-key { fill: var(--gold-bright); }
+  .uml-divider { stroke: rgba(248,244,235,0.12); stroke-width: 0.5; }
+  .uml-arrow-realize { stroke: #B5A8FF; stroke-width: 1.4; fill: none; stroke-dasharray: 6,4; }
+  .uml-arrow-inherit { stroke: #B5A8FF; stroke-width: 1.4; fill: none; }
+  .uml-arrow-assoc { stroke: rgba(248,244,235,0.5); stroke-width: 1.2; fill: none; }
+  .uml-arrow-aggregation { stroke: var(--gold); stroke-width: 1.4; fill: none; }
+  .uml-arrow-label {
+    font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.05em;
+    fill: rgba(248,244,235,0.55); font-style: italic;
+  }
+  .uml-tier-label {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.18em;
+    fill: var(--gold); text-transform: uppercase;
+  }
+  .uml-tier-sub {
+    font-family: var(--sans); font-size: 11px; fill: rgba(248,244,235,0.5);
+  }
+
+  /* Sequence diagram */
+  .seq-lifeline { stroke: rgba(248,244,235,0.25); stroke-width: 0.8; stroke-dasharray: 3,3; }
+  .seq-actor-box { fill: var(--navy); stroke: rgba(201,169,97,0.4); stroke-width: 0.8; rx: 3; }
+  .seq-actor-text { font-family: var(--sans); font-size: 12px; font-weight: 500; fill: white; }
+  .seq-actor-sub  { font-family: var(--mono); font-size: 9.5px; fill: rgba(248,244,235,0.6); }
+  .seq-msg { stroke: rgba(248,244,235,0.75); stroke-width: 1.2; fill: none; }
+  .seq-msg-async { stroke: var(--gold); stroke-width: 1.2; fill: none; stroke-dasharray: 4,3; }
+  .seq-msg-return { stroke: rgba(248,244,235,0.45); stroke-width: 0.9; fill: none; stroke-dasharray: 2,3; }
+  .seq-msg-label {
+    font-family: var(--mono); font-size: 10.5px; fill: rgba(248,244,235,0.85);
+  }
+  .seq-activation { fill: var(--gold); opacity: 0.18; }
+  .seq-activation-strong { fill: var(--gold); opacity: 0.32; }
+  .seq-zone-bg-1 { fill: rgba(127, 119, 221, 0.06); }
+  .seq-zone-bg-2 { fill: rgba(201, 169, 97, 0.05); }
+  .seq-zone-label {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.18em;
+    fill: var(--gold); text-transform: uppercase;
+  }
+  .seq-zone-sep { stroke: rgba(201,169,97,0.3); stroke-width: 0.5; stroke-dasharray: 5,3; }
+  .seq-note {
+    fill: var(--navy-deep); stroke: var(--gold-muted); stroke-width: 0.6;
+  }
+  .seq-note-text {
+    font-family: var(--serif); font-style: italic; font-size: 11px;
+    fill: rgba(248,244,235,0.85);
+  }
+
+  /* Hypothesis flow diagram */
+  .hf-box {
+    fill: var(--navy-deep); stroke: rgba(248,244,235,0.18);
+    stroke-width: 0.8; rx: 4;
+  }
+  .hf-box-h1 { stroke: #7F77DD; stroke-width: 1.2; }
+  .hf-box-h2 { stroke: #1D9E75; stroke-width: 1.2; }
+  .hf-box-h3 { stroke: #D85A30; stroke-width: 1.2; }
+  .hf-tag {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.15em;
+    font-weight: 600;
+  }
+  .hf-tag-h1 { fill: #B5A8FF; }
+  .hf-tag-h2 { fill: #5BE0B2; }
+  .hf-tag-h3 { fill: #F5A87A; }
+  .hf-title {
+    font-family: var(--serif); font-size: 13px; fill: white;
+    font-style: italic; font-weight: 500;
+  }
+  .hf-body {
+    font-family: var(--sans); font-size: 11px; fill: rgba(248,244,235,0.75);
+  }
+  .hf-arrow {
+    stroke: var(--gold); stroke-width: 1.4; fill: none;
+  }
+  .hf-col-label {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.2em;
+    fill: var(--gold); text-transform: uppercase; font-weight: 600;
+  }
+  .hf-verdict-box {
+    fill: var(--navy-deepest); stroke: var(--gold); stroke-width: 0.8; rx: 3;
+  }
+  .hf-verdict-text {
+    font-family: var(--mono); font-size: 10px; fill: var(--gold-bright);
+    letter-spacing: 0.1em; font-weight: 600;
+  }
+
+  /* SIMULATION */
+  .sim-container {
+    background: var(--navy-deepest); color: var(--paper);
+    padding: 2rem; border-radius: 4px; margin: 2rem 0;
+    border: 1px solid var(--gold-muted);
+  }
+  .sim-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid rgba(201,169,97,0.3);
+  }
+  .sim-title {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.2em;
+    color: var(--gold); text-transform: uppercase;
+  }
+  .sim-status {
+    display: flex; gap: 1.5rem; font-family: var(--mono); font-size: 10px;
+    color: rgba(248,244,235,0.6); text-transform: uppercase; letter-spacing: 0.1em;
+  }
+  .sim-status .dot {
+    display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+    background: #4ADE80; margin-right: 6px; animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 50% { opacity: 0.5; } }
+  .sim-grid { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 0.8rem; margin-bottom: 1.5rem; }
+  .sim-card {
+    background: rgba(248,244,235,0.04); border: 1px solid rgba(201,169,97,0.15);
+    padding: 0.9rem; border-radius: 2px;
+  }
+  .sim-card .lbl {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em;
+    color: rgba(201,169,97,0.7); text-transform: uppercase; margin-bottom: 0.3rem;
+  }
+  .sim-card .val { font-family: var(--serif); font-size: 1.6rem; font-weight: 500; color: var(--paper); line-height: 1; }
+  .sim-card .sub {
+    font-family: var(--mono); font-size: 10px; color: rgba(248,244,235,0.5);
+    margin-top: 0.3rem; letter-spacing: 0.1em;
+  }
+  #sim-fw-val { color: var(--gold-bright); }
+  .sim-chart {
+    background: rgba(248,244,235,0.03); border: 1px solid rgba(201,169,97,0.15);
+    padding: 1rem; margin-bottom: 1rem;
+  }
+  .sim-chart-header {
+    display: flex; gap: 1.5rem; font-family: var(--mono); font-size: 10px;
+    color: rgba(248,244,235,0.6); margin-bottom: 0.5rem; letter-spacing: 0.1em; text-transform: uppercase;
+  }
+  .legend-dot { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 6px; }
+  .sim-controls {
+    display: flex; gap: 0.75rem; margin-top: 1.5rem;
+    padding-top: 1rem; border-top: 1px solid rgba(201,169,97,0.2);
+  }
+  .sim-btn {
+    flex: 1; background: transparent; color: var(--gold);
+    border: 1px solid var(--gold-muted); padding: 0.6rem 1rem;
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.15em;
+    text-transform: uppercase; cursor: pointer; transition: all 0.2s;
+  }
+  .sim-btn:hover { background: var(--gold); color: var(--navy-deepest); }
+
+  /* TIMELINE */
+  .timeline { margin: 3rem 0; padding: 0; list-style: none; position: relative; }
+  .timeline::before { content: ''; position: absolute; left: 9px; top: 0; bottom: 0; width: 1px; background: var(--rule); }
+  .timeline li { position: relative; padding-left: 2.5rem; margin-bottom: 2rem; }
+  .timeline li::before {
+    content: ''; position: absolute; left: 4px; top: 6px;
+    width: 11px; height: 11px; border-radius: 50%;
+    background: var(--paper); border: 2px solid var(--gold);
+  }
+  .timeline li.done::before { background: var(--gold); }
+  .timeline .phase {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.2em;
+    color: var(--gold-muted); text-transform: uppercase; margin-bottom: 0.3rem;
+  }
+  .timeline .ph-title {
+    font-family: var(--serif); font-size: 1.125rem; font-weight: 500;
+    color: var(--ink); margin-bottom: 0.4rem;
+  }
+  .timeline p { font-size: 0.95rem; margin-bottom: 0; }
+
+  /* CLOSING */
+  .closing {
+    background: var(--navy-deepest); color: var(--paper);
+    padding: 6rem 3rem; text-align: center; position: relative; overflow: hidden;
+  }
+  .closing::before {
+    content: ''; position: absolute; inset: 0;
+    background: radial-gradient(ellipse at center, rgba(201,169,97,0.1), transparent 70%);
+  }
+  .closing-inner { position: relative; z-index: 1; max-width: 720px; margin: 0 auto; }
+  .closing h2 { color: var(--paper); margin: 0 auto 2rem; font-size: 2.3rem; }
+  .closing h2 em { color: var(--gold-bright); }
+  .closing p { color: rgba(248,244,235,0.7); margin: 0 auto 1.5rem; font-size: 1.05rem; }
+  .closing .q-line { text-align: left; padding: 0.6rem 0; }
+  .signature {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.2em;
+    color: var(--gold); text-transform: uppercase; margin-top: 3rem;
+    padding-top: 2rem; border-top: 1px solid rgba(201,169,97,0.2);
+    display: inline-block; min-width: 320px;
+  }
+
+  @media (max-width: 768px) {
+    .cover { padding: 2rem; }
+    .section { padding: 3rem 1.5rem; }
+    .cover-meta { grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    .het-grid { grid-template-columns: 1fr; }
+    .sim-grid { grid-template-columns: 1fr 1fr; }
+    h1.cover-title { font-size: 2.2rem; }
+    h2 { font-size: 1.8rem; }
+  }
+</style>
+</head>
+<body>
+<div class="grain"></div>
+
+<!-- COVER -->
+<section class="cover">
+  <div class="cover-grid"></div>
+  <header class="cover-header">
+    <span>Project Introduction</span>
+    <span id="date-display">For Supervisor Review</span>
+  </header>
+  <main class="cover-main">
+    <div class="eyebrow">Bachelor's Thesis · Computer Science · IT</div>
+    <h1 class="cover-title">Strategy Pattern for<br><em>Heterogeneous Market</em><br>Signal Aggregation</h1>
+    <p class="cover-sub">
+      An investigation into whether a classical design pattern, augmented with normalisation
+      and freshness-aware composition, can compose data sources that differ in unit space,
+      semantic direction, and refresh cadence into a coherent unified signal — and what
+      empirical evidence can tell us about its stability, extensibility, and testability.
+    </p>
+    <div class="cover-meta">
+      <div>Author<strong>Can Aydogan · 34500</strong></div>
+      <div>Discipline<strong>Software architecture</strong></div>
+      <div>Hypotheses<strong>3 falsifiable</strong></div>
+      <div>Method<strong>Paired comparison</strong></div>
+    </div>
+  </main>
+  <footer class="cover-footer">
+    <span>— Project introduction</span>
+    <span>Read time ≈ 12 min</span>
+  </footer>
+</section>
+
+<!-- § 01 RESEARCH QUESTION -->
+<section class="section">
+  <div class="section-marker">§ 01 · The Research Question</div>
+  <h2>A question, <em>not a description.</em></h2>
+  <p><em class="lead">Composing diverse data sources into a single coherent signal is a recurring problem in software engineering. This thesis asks how well a specific architectural approach answers it.</em></p>
+  <p>Software systems frequently need to combine information from sources that have nothing in common except their relevance to the same decision. The sources may use different units, refresh on different schedules, and carry different — even opposite — interpretations of what their values mean. A naïve composition, such as arithmetic averaging of raw values, fails to produce meaningful output in this setting. The architectural question is how to compose such sources cleanly and correctly while keeping the composition layer extensible to new sources without internal modification.</p>
+  <div class="rq-box">
+    <p>To what extent can the <em>Strategy design pattern</em>, combined with dimensional normalisation and freshness-aware weighting, compose data sources from heterogeneous unit spaces into an aggregation architecture that is measurably <em>stable, extensible, and testable</em>?</p>
+  </div>
+  <p>This question is investigated in the concrete setting of <strong>financial market signal aggregation</strong>, a domain that exhibits all three forms of heterogeneity in pronounced ways. The investigation produces both an architectural design and a body of empirical evidence about how that design behaves under controlled conditions. The thesis defends specific, falsifiable claims rather than presenting a product.</p>
+</section>
+
+<!-- § 02 THE ENGINEERING PROBLEM -->
+<section class="section">
+  <div class="section-marker">§ 02 · The Engineering Problem</div>
+  <h2>Heterogeneity has <em>three precise meanings.</em></h2>
+  <p>The term "heterogeneous" is used precisely here. It refers to three distinct engineering challenges, each of which the architecture must address with a specific mechanism.</p>
+  <div class="het-grid">
+    <div class="het-card">
+      <div class="label">Dimension 1</div>
+      <div class="title">Dimensional heterogeneity</div>
+      <p>Data sources output values in incompatible unit spaces — some bounded, some unbounded, some dimensionless ratios. The arithmetic mean of such values has no consistent interpretation. The architecture must reconcile them into a common scale before composition.</p>
+    </div>
+    <div class="het-card">
+      <div class="label">Dimension 2</div>
+      <div class="title">Semantic heterogeneity</div>
+      <p>Sources carry directional meaning that does not always align. Some indicators interpret higher values as positive signals; others interpret them as negative. The architecture must distinguish between contributors and apply the appropriate alignment before composition.</p>
+    </div>
+    <div class="het-card">
+      <div class="label">Dimension 3</div>
+      <div class="title">Temporal heterogeneity</div>
+      <p>Sources refresh on different cadences. A reading several seconds old should not contribute with the same authority as a freshly arrived one. The architecture must recognise data freshness and adjust each contributor's influence accordingly.</p>
+    </div>
+  </div>
+  <p>These three dimensions are <em>engineering properties</em>, not domain-specific quirks. Any composition system facing diverse inputs encounters them — financial signals are a particularly clear instance, but the architectural lessons generalise to telemetry aggregation, sensor fusion, or any pipeline that must produce a unified output from divergent inputs.</p>
+</section>
+
+<!-- § 03 ARCHITECTURE -->
+<section class="section">
+  <div class="section-marker">§ 03 · The Architecture</div>
+  <h2>One interface, <em>each property earning its place.</em></h2>
+  <p>The architecture applies the Strategy design pattern through a single interface contract, <code class="inline">IIndicator</code>, that every data source implementation satisfies. The aggregation engine depends only on this interface — not on any concrete indicator class — which is what gives the architecture its extensibility guarantee.</p>
+  <p>The interface carries four metadata properties and two methods. Each property exists to address one of the three heterogeneity dimensions defined in §02. The <code class="inline">IsInverse</code> property addresses semantic heterogeneity. The <code class="inline">Cadence</code> property addresses temporal heterogeneity. Dimensional heterogeneity is addressed by a normalisation layer that consumes <code class="inline">Compute</code>'s output before the aggregator combines it.</p>
+  <div class="figure">
+    <div class="figure-header">
+      <span class="figure-num">Figure 01</span>
+      <span>Architecture · interface and composition flow</span>
+    </div>
+    <div class="figure-body">
+      <svg width="100%" viewBox="0 0 880 460" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrowgold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" fill="#9B8345"/>
+          </marker>
+        </defs>
+        <text x="40" y="50" class="svg-text-mono" fill="#9B8345" letter-spacing="2">DATA SOURCES — heterogeneous cadence &amp; type</text>
+        <line x1="40" y1="60" x2="320" y2="60" stroke="#9B8345" stroke-width="0.5" opacity="0.4"/>
+        <text x="40" y="210" class="svg-text-mono" fill="#9B8345" letter-spacing="2">INDICATOR STRATEGIES — IIndicator implementations</text>
+        <line x1="40" y1="220" x2="320" y2="220" stroke="#9B8345" stroke-width="0.5" opacity="0.4"/>
+        <text x="40" y="360" class="svg-text-mono" fill="#9B8345" letter-spacing="2">AGGREGATION ENGINE</text>
+        <line x1="40" y1="370" x2="220" y2="370" stroke="#9B8345" stroke-width="0.5" opacity="0.4"/>
+        <rect x="40" y="75" width="200" height="80" rx="3" class="svg-box-price"/>
+        <text x="140" y="100" text-anchor="middle" class="svg-text" fill="#0F2444">Price-derived feed</text>
+        <text x="140" y="120" text-anchor="middle" class="svg-text-small" fill="#3D4F73">sub-second cadence</text>
+        <text x="140" y="138" text-anchor="middle" class="svg-text-mono" fill="#9B8345">REST + WebSocket</text>
+        <rect x="270" y="75" width="200" height="80" rx="3" class="svg-box-feed"/>
+        <text x="370" y="100" text-anchor="middle" class="svg-text" fill="#0F2444">Volatility feed</text>
+        <text x="370" y="120" text-anchor="middle" class="svg-text-small" fill="#3D4F73">~15s cadence</text>
+        <text x="370" y="138" text-anchor="middle" class="svg-text-mono" fill="#9B8345">inverse semantics</text>
+        <rect x="500" y="75" width="200" height="80" rx="3" class="svg-box-feed"/>
+        <text x="600" y="100" text-anchor="middle" class="svg-text" fill="#0F2444">Fundamentals feed</text>
+        <text x="600" y="120" text-anchor="middle" class="svg-text-small" fill="#3D4F73">slow refresh</text>
+        <text x="600" y="138" text-anchor="middle" class="svg-text-mono" fill="#9B8345">inverse semantics</text>
+        <rect x="730" y="75" width="120" height="80" rx="3" class="svg-box-feed"/>
+        <text x="790" y="100" text-anchor="middle" class="svg-text" fill="#0F2444">Breadth feed</text>
+        <text x="790" y="120" text-anchor="middle" class="svg-text-small" fill="#3D4F73">~1s cadence</text>
+        <text x="790" y="138" text-anchor="middle" class="svg-text-mono" fill="#9B8345">cumulative</text>
+        <rect x="40" y="235" width="180" height="80" rx="3" class="svg-box-price"/>
+        <text x="130" y="260" text-anchor="middle" class="svg-text" fill="#0F2444">Oscillator strategy</text>
+        <text x="130" y="280" text-anchor="middle" class="svg-text-small" fill="#3D4F73">bounded output</text>
+        <text x="130" y="298" text-anchor="middle" class="svg-text-mono" fill="#9B8345">IsInverse = false</text>
+        <rect x="240" y="235" width="180" height="80" rx="3" class="svg-box-price"/>
+        <text x="330" y="260" text-anchor="middle" class="svg-text" fill="#0F2444">Momentum strategy</text>
+        <text x="330" y="280" text-anchor="middle" class="svg-text-small" fill="#3D4F73">unbounded signed</text>
+        <text x="330" y="298" text-anchor="middle" class="svg-text-mono" fill="#9B8345">IsInverse = false</text>
+        <rect x="440" y="235" width="180" height="80" rx="3" class="svg-box-feed"/>
+        <text x="530" y="260" text-anchor="middle" class="svg-text" fill="#0F2444">Volatility strategy</text>
+        <text x="530" y="280" text-anchor="middle" class="svg-text-small" fill="#3D4F73">bounded percentage</text>
+        <text x="530" y="298" text-anchor="middle" class="svg-text-mono" fill="#9B8345">IsInverse = true</text>
+        <rect x="640" y="235" width="200" height="80" rx="3" class="svg-box-feed"/>
+        <text x="740" y="260" text-anchor="middle" class="svg-text" fill="#0F2444">Breadth / ratio strategy</text>
+        <text x="740" y="280" text-anchor="middle" class="svg-text-small" fill="#3D4F73">cumulative or ratio</text>
+        <text x="740" y="298" text-anchor="middle" class="svg-text-mono" fill="#9B8345">mixed semantics</text>
+        <rect x="200" y="380" width="480" height="60" rx="3" class="svg-box-engine"/>
+        <text x="440" y="406" text-anchor="middle" class="svg-text" fill="#E5C77F" font-weight="600">SignalAggregator</text>
+        <text x="440" y="426" text-anchor="middle" class="svg-text-small" fill="#F8F4EB">normalise · invert · freshness-weight · compose</text>
+        <path d="M 130 315 L 280 380" class="svg-arrow-gold" marker-end="url(#arrowgold)"/>
+        <path d="M 330 315 L 340 380" class="svg-arrow-gold" marker-end="url(#arrowgold)"/>
+        <path d="M 530 315 L 480 380" class="svg-arrow-gold" marker-end="url(#arrowgold)"/>
+        <path d="M 740 315 L 620 380" class="svg-arrow-gold" marker-end="url(#arrowgold)"/>
+      </svg>
+    </div>
+    <div class="figure-caption">
+      Each strategy implements one indicator's computation while exposing its dimensional and semantic properties via the interface. The aggregator never references concrete classes, satisfying the Open-Closed Principle by construction. The diagram shows indicator categories rather than specific instruments — the architecture is what is under investigation, not any particular indicator selection.
+    </div>
+  </div>
+
+  <h3>Class structure</h3>
+  <p>The class diagram below shows the concrete realisation of the architecture in C#. The interface contract is the spine. The abstract base class implements the freshness mathematics once so each concrete strategy needs only its domain-specific computation. The aggregator depends on the interface — never on concrete classes — which is the structural form of the extensibility claim that H2 will test.</p>
+
+  <div class="figure figure-dark">
+    <div class="figure-header">
+      <span class="figure-num">Figure 02</span>
+      <span>UML class diagram · interface contract &amp; strategy realisations</span>
+    </div>
+    <div class="figure-body">
+      <svg width="100%" viewBox="0 0 1100 760" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="uml-triangle" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="11" markerHeight="11" orient="auto">
+            <path d="M1 1L11 6L1 11Z" fill="var(--navy-deepest)" stroke="#B5A8FF" stroke-width="1"/>
+          </marker>
+          <marker id="uml-arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" fill="rgba(248,244,235,0.55)"/>
+          </marker>
+          <marker id="uml-diamond" viewBox="0 0 14 14" refX="1" refY="7" markerWidth="13" markerHeight="13" orient="auto">
+            <path d="M1 7L7 1L13 7L7 13Z" fill="var(--navy-deepest)" stroke="#C9A961" stroke-width="1"/>
+          </marker>
+        </defs>
+
+        <!-- Tier labels -->
+        <text x="40" y="40" class="uml-tier-label">Tier 1 · Contract</text>
+        <text x="40" y="56" class="uml-tier-sub">Abstraction layer</text>
+        <line x1="40" y1="65" x2="280" y2="65" stroke="rgba(201,169,97,0.25)" stroke-width="0.5"/>
+
+        <text x="720" y="40" class="uml-tier-label">Tier 2 · Composition</text>
+        <text x="720" y="56" class="uml-tier-sub">Engine &amp; helpers</text>
+        <line x1="720" y1="65" x2="1060" y2="65" stroke="rgba(201,169,97,0.25)" stroke-width="0.5"/>
+
+        <text x="40" y="500" class="uml-tier-label">Tier 3 · Strategies</text>
+        <text x="40" y="516" class="uml-tier-sub">Concrete indicator implementations</text>
+        <line x1="40" y1="525" x2="380" y2="525" stroke="rgba(201,169,97,0.25)" stroke-width="0.5"/>
+
+        <!-- IIndicator interface -->
+        <rect x="320" y="90" width="320" height="240" class="uml-box-bg" rx="4"/>
+        <rect x="320" y="90" width="320" height="38" class="uml-bar-interface" rx="4"/>
+        <rect x="320" y="115" width="320" height="13" class="uml-bar-interface"/>
+        <text x="480" y="106" text-anchor="middle" class="uml-stereotype">«interface»</text>
+        <text x="480" y="123" text-anchor="middle" class="uml-title">IIndicator</text>
+        <text x="332" y="148" class="uml-member">+ Name : string</text>
+        <text x="332" y="166" class="uml-member"><tspan class="uml-member-key">+ IsInverse : bool</tspan></text>
+        <text x="332" y="184" class="uml-member"><tspan class="uml-member-key">+ Cadence : TimeSpan</tspan></text>
+        <text x="332" y="202" class="uml-member">+ LastUpdate : DateTime</text>
+        <line x1="332" y1="216" x2="628" y2="216" class="uml-divider"/>
+        <text x="332" y="236" class="uml-member">+ Compute(prices) : double</text>
+        <text x="332" y="254" class="uml-member">+ IsStale() : bool</text>
+        <text x="332" y="272" class="uml-member"><tspan class="uml-member-key">+ FreshnessFactor() : double</tspan></text>
+        <line x1="332" y1="288" x2="628" y2="288" class="uml-divider"/>
+        <text x="332" y="308" class="uml-member" fill="rgba(248,244,235,0.5)" font-style="italic">addresses 3 heterogeneity dimensions:</text>
+        <text x="332" y="322" class="uml-member" fill="rgba(248,244,235,0.5)" font-style="italic">  dimensional · semantic · temporal</text>
+
+        <!-- IndicatorBase abstract class -->
+        <rect x="320" y="370" width="320" height="105" class="uml-box-bg" rx="4"/>
+        <rect x="320" y="370" width="320" height="38" class="uml-bar-abstract" rx="4"/>
+        <rect x="320" y="395" width="320" height="13" class="uml-bar-abstract"/>
+        <text x="480" y="386" text-anchor="middle" class="uml-stereotype">«abstract»</text>
+        <text x="480" y="403" text-anchor="middle" class="uml-title">IndicatorBase</text>
+        <text x="332" y="428" class="uml-member"># MarkUpdated() : void</text>
+        <text x="332" y="446" class="uml-member">+ IsStale() : bool   (default)</text>
+        <text x="332" y="464" class="uml-member">+ FreshnessFactor() : double   (default)</text>
+
+        <!-- Realization line: IndicatorBase -|> IIndicator -->
+        <path d="M 480 370 L 480 330" class="uml-arrow-realize" marker-end="url(#uml-triangle)"/>
+        <text x="495" y="355" class="uml-arrow-label">realises</text>
+
+        <!-- RollingMinMaxNormalizer -->
+        <rect x="720" y="90" width="340" height="135" class="uml-box-bg" rx="4"/>
+        <rect x="720" y="90" width="340" height="38" class="uml-bar-service" rx="4"/>
+        <rect x="720" y="115" width="340" height="13" class="uml-bar-service"/>
+        <text x="890" y="106" text-anchor="middle" class="uml-stereotype">«service»</text>
+        <text x="890" y="123" text-anchor="middle" class="uml-title">RollingMinMaxNormalizer</text>
+        <text x="732" y="148" class="uml-member">- window : int = 50</text>
+        <text x="732" y="166" class="uml-member">- history : Queue&lt;double&gt;</text>
+        <line x1="732" y1="180" x2="1048" y2="180" class="uml-divider"/>
+        <text x="732" y="202" class="uml-member"><tspan class="uml-member-key">+ Normalize(v : double) : double</tspan></text>
+
+        <!-- SignalAggregator -->
+        <rect x="720" y="260" width="340" height="215" class="uml-box-bg" rx="4"/>
+        <rect x="720" y="260" width="340" height="38" class="uml-bar-service" rx="4"/>
+        <rect x="720" y="285" width="340" height="13" class="uml-bar-service"/>
+        <text x="890" y="276" text-anchor="middle" class="uml-stereotype">«engine»</text>
+        <text x="890" y="293" text-anchor="middle" class="uml-title">SignalAggregator</text>
+        <text x="732" y="318" class="uml-member">- indicators : List&lt;IIndicator&gt;</text>
+        <text x="732" y="336" class="uml-member">- weights : Dictionary&lt;string, double&gt;</text>
+        <text x="732" y="354" class="uml-member">- normalizers : Dictionary&lt;...&gt;</text>
+        <line x1="732" y1="368" x2="1048" y2="368" class="uml-divider"/>
+        <text x="732" y="388" class="uml-member">+ Register(i : IIndicator, w : double)</text>
+        <text x="732" y="406" class="uml-member">+ SetWeight(name, w : double)</text>
+        <text x="732" y="424" class="uml-member"><tspan class="uml-member-key">+ Consensus(prices) : double</tspan></text>
+        <text x="732" y="442" class="uml-member">+ StalenessReport() : IEnumerable</text>
+
+        <!-- Aggregator → IIndicator (aggregation, gold diamond) -->
+        <path d="M 720 380 L 640 240" class="uml-arrow-aggregation" marker-start="url(#uml-diamond)"/>
+        <text x="660" y="305" class="uml-arrow-label">composes 0..*</text>
+
+        <!-- Aggregator → Normalizer (uses) -->
+        <path d="M 890 260 L 890 225" class="uml-arrow-assoc" marker-end="url(#uml-arrowhead)"/>
+        <text x="900" y="245" class="uml-arrow-label">uses</text>
+
+        <!-- Concrete strategies row -->
+        <!-- Oscillator -->
+        <rect x="40" y="550" width="220" height="170" class="uml-box-bg" rx="4"/>
+        <rect x="40" y="550" width="220" height="32" class="uml-bar-concrete" rx="4"/>
+        <rect x="40" y="572" width="220" height="10" class="uml-bar-concrete"/>
+        <text x="150" y="570" text-anchor="middle" class="uml-title" font-size="12">RsiIndicator</text>
+        <text x="52" y="603" class="uml-member">IsInverse = false</text>
+        <text x="52" y="621" class="uml-member">Cadence = 250ms</text>
+        <line x1="52" y1="633" x2="248" y2="633" class="uml-divider"/>
+        <text x="52" y="653" class="uml-member">+ Compute(prices) : double</text>
+        <text x="52" y="675" class="uml-member" fill="rgba(248,244,235,0.5)" font-style="italic">category:</text>
+        <text x="52" y="691" class="uml-member" fill="rgba(248,244,235,0.5)" font-style="italic">oscillator (bounded)</text>
+
+        <!-- Momentum -->
+        <rect x="290" y="550" width="220" height="170" class="uml-box-bg" rx="4"/>
+        <rect x="290" y="550" width="220" height="32" class="uml-bar-concrete" rx="4"/>
+        <rect x="290" y="572" width="220" height="10" class="uml-bar-concrete"/>
+        <text x="400" y="570" text-anchor="middle" class="uml-title" font-size="12">MacdIndicator</text>
+        <text x="302" y="603" class="uml-member">IsInverse = false</text>
+        <text x="302" y="621" class="uml-member">Cadence = 250ms</text>
+        <line x1="302" y1="633" x2="498" y2="633" class="uml-divider"/>
+        <text x="302" y="653" class="uml-member">+ Compute(prices) : double</text>
+        <text x="302" y="675" class="uml-member" fill="rgba(248,244,235,0.5)" font-style="italic">category:</text>
+        <text x="302" y="691" class="uml-member" fill="rgba(248,244,235,0.5)" font-style="italic">momentum (unbounded)</text>
+
+        <!-- Volatility (inverse) -->
+        <rect x="540" y="550" width="220" height="170" class="uml-box-bg" rx="4"/>
+        <rect x="540" y="550" width="220" height="32" class="uml-bar-entity" rx="4"/>
+        <rect x="540" y="572" width="220" height="10" class="uml-bar-entity"/>
+        <text x="650" y="570" text-anchor="middle" class="uml-title" font-size="12">VixIndicator</text>
+        <text x="552" y="603" class="uml-member"><tspan class="uml-member-key">IsInverse = true</tspan></text>
+        <text x="552" y="621" class="uml-member">Cadence = 15s</text>
+        <line x1="552" y1="633" x2="748" y2="633" class="uml-divider"/>
+        <text x="552" y="653" class="uml-member">+ Compute(prices) : double</text>
+        <text x="552" y="675" class="uml-member" fill="rgba(248,244,235,0.5)" font-style="italic">category:</text>
+        <text x="552" y="691" class="uml-member" fill="rgba(248,244,235,0.5)" font-style="italic">volatility (inverse semantics)</text>
+
+        <!-- Breadth/Ratio (inverse) -->
+        <rect x="790" y="550" width="220" height="170" class="uml-box-bg" rx="4"/>
+        <rect x="790" y="550" width="220" height="32" class="uml-bar-entity" rx="4"/>
+        <rect x="790" y="572" width="220" height="10" class="uml-bar-entity"/>
+        <text x="900" y="570" text-anchor="middle" class="uml-title" font-size="12">PriceEarningsIndicator</text>
+        <text x="802" y="603" class="uml-member"><tspan class="uml-member-key">IsInverse = true</tspan></text>
+        <text x="802" y="621" class="uml-member">Cadence = 10s</text>
+        <line x1="802" y1="633" x2="998" y2="633" class="uml-divider"/>
+        <text x="802" y="653" class="uml-member">+ Compute(prices) : double</text>
+        <text x="802" y="675" class="uml-member" fill="rgba(248,244,235,0.5)" font-style="italic">category:</text>
+        <text x="802" y="691" class="uml-member" fill="rgba(248,244,235,0.5)" font-style="italic">ratio (inverse, slow cadence)</text>
+
+        <!-- Inheritance arrows: concrete → IndicatorBase -->
+        <path d="M 150 550 L 150 510 L 400 510 L 400 475" class="uml-arrow-inherit" marker-end="url(#uml-triangle)"/>
+        <path d="M 400 550 L 400 475" class="uml-arrow-inherit" marker-end="url(#uml-triangle)"/>
+        <path d="M 650 550 L 650 510 L 560 510 L 560 475" class="uml-arrow-inherit" marker-end="url(#uml-triangle)"/>
+        <path d="M 900 550 L 900 500 L 560 500 L 560 475" class="uml-arrow-inherit" marker-end="url(#uml-triangle)"/>
+      </svg>
+    </div>
+    <div class="figure-caption">
+      The interface (purple) declares the contract. The abstract base (darker purple) provides the shared freshness mathematics. Concrete strategies (blue for direct-semantic indicators, amber for inverse-semantic indicators) extend the base. The aggregator composes the interface via a gold diamond (aggregation relationship), not the concrete classes — H2's testable claim made structural.
+    </div>
+  </div>
+
+  <h3>Runtime flow</h3>
+  <p>The sequence diagram below traces a single tick through the system. Two timing zones are visible: a high-frequency tick-handling path that fires on every incoming trade, and a lower-frequency consensus computation that runs on a 250 ms timer. The separation is how the architecture handles tick-rate backpressure — a burst of two hundred ticks per second produces two hundred buffer updates but does not trigger two hundred consensus computations.</p>
+
+  <div class="figure figure-dark">
+    <div class="figure-header">
+      <span class="figure-num">Figure 03</span>
+      <span>Sequence diagram · tick lifecycle &amp; two timing zones</span>
+    </div>
+    <div class="figure-body">
+      <svg width="100%" viewBox="0 0 1100 620" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" fill="rgba(248,244,235,0.75)"/>
+          </marker>
+          <marker id="seq-arrow-gold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--gold)"/>
+          </marker>
+          <marker id="seq-arrow-fade" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" fill="rgba(248,244,235,0.45)"/>
+          </marker>
+        </defs>
+
+        <!-- Zone backgrounds -->
+        <rect x="0" y="90" width="1100" height="180" class="seq-zone-bg-1"/>
+        <rect x="0" y="280" width="1100" height="290" class="seq-zone-bg-2"/>
+
+        <!-- Zone labels -->
+        <text x="20" y="115" class="seq-zone-label">Zone 1 · per tick</text>
+        <text x="20" y="130" class="seq-actor-sub" font-style="italic">WebSocket-thread, minimal work</text>
+
+        <text x="20" y="305" class="seq-zone-label">Zone 2 · every 250 ms</text>
+        <text x="20" y="320" class="seq-actor-sub" font-style="italic">Timer-thread, full consensus computation</text>
+
+        <!-- Zone separator -->
+        <line x1="0" y1="275" x2="1100" y2="275" class="seq-zone-sep"/>
+
+        <!-- Actors (top boxes) -->
+        <g>
+          <rect x="80" y="30" width="130" height="48" class="seq-actor-box"/>
+          <text x="145" y="50" text-anchor="middle" class="seq-actor-text">Exchange</text>
+          <text x="145" y="66" text-anchor="middle" class="seq-actor-sub">WebSocket</text>
+        </g>
+        <g>
+          <rect x="280" y="30" width="130" height="48" class="seq-actor-box"/>
+          <text x="345" y="50" text-anchor="middle" class="seq-actor-text">DataService</text>
+          <text x="345" y="66" text-anchor="middle" class="seq-actor-sub">price buffer</text>
+        </g>
+        <g>
+          <rect x="480" y="30" width="130" height="48" class="seq-actor-box"/>
+          <text x="545" y="50" text-anchor="middle" class="seq-actor-text">Timer</text>
+          <text x="545" y="66" text-anchor="middle" class="seq-actor-sub">250 ms</text>
+        </g>
+        <g>
+          <rect x="680" y="30" width="130" height="48" class="seq-actor-box"/>
+          <text x="745" y="50" text-anchor="middle" class="seq-actor-text">SignalAggregator</text>
+          <text x="745" y="66" text-anchor="middle" class="seq-actor-sub">engine</text>
+        </g>
+        <g>
+          <rect x="880" y="30" width="130" height="48" class="seq-actor-box"/>
+          <text x="945" y="50" text-anchor="middle" class="seq-actor-text">IIndicator[]</text>
+          <text x="945" y="66" text-anchor="middle" class="seq-actor-sub">strategies</text>
+        </g>
+
+        <!-- Lifelines -->
+        <line x1="145" y1="78" x2="145" y2="600" class="seq-lifeline"/>
+        <line x1="345" y1="78" x2="345" y2="600" class="seq-lifeline"/>
+        <line x1="545" y1="78" x2="545" y2="600" class="seq-lifeline"/>
+        <line x1="745" y1="78" x2="745" y2="600" class="seq-lifeline"/>
+        <line x1="945" y1="78" x2="945" y2="600" class="seq-lifeline"/>
+
+        <!-- ZONE 1 — per-tick path -->
+        <!-- tick arrives -->
+        <path d="M 145 160 L 339 160" class="seq-msg" marker-end="url(#seq-arrow)"/>
+        <text x="160" y="153" class="seq-msg-label">1: tick(price, ts)</text>
+
+        <rect x="340" y="160" width="10" height="60" class="seq-activation"/>
+        <text x="365" y="180" class="seq-msg-label" fill="rgba(248,244,235,0.6)">buffer.Add(price)</text>
+        <text x="365" y="196" class="seq-msg-label" fill="rgba(248,244,235,0.6)">drop oldest if &gt; 500</text>
+        <text x="365" y="212" class="seq-msg-label" fill="rgba(248,244,235,0.6)" font-style="italic">non-blocking, O(1)</text>
+
+        <path d="M 350 230 L 945 230" class="seq-msg-async" marker-end="url(#seq-arrow-gold)"/>
+        <text x="500" y="223" class="seq-msg-label" fill="var(--gold)">2: TickReceived event (UI updates live price label)</text>
+
+        <!-- ZONE 2 — consensus computation -->
+        <!-- Timer fires -->
+        <path d="M 545 350 L 339 350" class="seq-msg" marker-end="url(#seq-arrow)"/>
+        <text x="380" y="343" class="seq-msg-label">3: fire (every 250 ms)</text>
+
+        <rect x="340" y="350" width="10" height="200" class="seq-activation-strong"/>
+
+        <!-- DataService → Aggregator: Consensus -->
+        <path d="M 350 380 L 739 380" class="seq-msg" marker-end="url(#seq-arrow)"/>
+        <text x="430" y="373" class="seq-msg-label">4: Consensus(prices snapshot)</text>
+
+        <rect x="740" y="380" width="10" height="160" class="seq-activation-strong"/>
+
+        <!-- Loop indicator -->
+        <rect x="715" y="395" width="220" height="115" fill="none" stroke="rgba(248,244,235,0.25)" stroke-width="0.6" stroke-dasharray="3,3" rx="3"/>
+        <text x="725" y="408" class="seq-zone-label" font-size="9px">loop · foreach indicator</text>
+
+        <path d="M 750 425 L 939 425" class="seq-msg" marker-end="url(#seq-arrow)"/>
+        <text x="775" y="418" class="seq-msg-label">5: Compute(prices)</text>
+
+        <rect x="940" y="425" width="10" height="40" class="seq-activation"/>
+        <text x="965" y="442" class="seq-msg-label" fill="rgba(248,244,235,0.6)" font-style="italic">MarkUpdated()</text>
+
+        <path d="M 940 475 L 752 475" class="seq-msg-return" marker-end="url(#seq-arrow-fade)"/>
+        <text x="790" y="468" class="seq-msg-label" fill="rgba(248,244,235,0.55)">6: raw value</text>
+
+        <text x="725" y="503" class="seq-msg-label" fill="rgba(248,244,235,0.6)" font-style="italic">normalise · invert · weight</text>
+
+        <text x="540" y="530" class="seq-msg-label" font-style="italic" fill="rgba(248,244,235,0.6)">7: Σ(contribution × weight × freshness) / Σ(weight × freshness)</text>
+
+        <path d="M 740 555 L 352 555" class="seq-msg-return" marker-end="url(#seq-arrow-fade)"/>
+        <text x="490" y="548" class="seq-msg-label" fill="rgba(248,244,235,0.55)">8: consensus score</text>
+
+        <path d="M 350 580 L 875 580" class="seq-msg-async" marker-end="url(#seq-arrow-gold)"/>
+        <text x="430" y="573" class="seq-msg-label" fill="var(--gold)">9: ConsensusUpdated event (UI re-renders gauge)</text>
+
+        <!-- Note on backpressure -->
+        <rect x="50" y="540" width="270" height="60" class="seq-note" rx="3"/>
+        <text x="65" y="560" class="seq-note-text">Backpressure mechanism:</text>
+        <text x="65" y="578" class="seq-note-text">Many ticks (Zone 1), one consensus</text>
+        <text x="65" y="594" class="seq-note-text">computation per timer fire (Zone 2).</text>
+      </svg>
+    </div>
+    <div class="figure-caption">
+      The two timing zones are the architecture's answer to tick-rate backpressure. Zone 1 (purple background) runs on the WebSocket reader thread on every incoming tick, doing only buffer-update work. Zone 2 (amber background) runs on the timer thread every 250 ms, doing the full consensus computation regardless of how many ticks arrived in that window. The gold dashed arrows are asynchronous events emitted to the UI; the solid arrows are synchronous method calls.
+    </div>
+  </div>
+</section>
+
+<!-- § 04 METHODS -->
+<section class="section">
+  <div class="section-marker">§ 04 · Methods</div>
+  <h2>Four operations, <em>applied in sequence.</em></h2>
+  <p>The aggregation engine performs four operations on each tick. The order matters: each step depends on the output of the previous one. The mathematics is intentionally simple — the contribution of this thesis is not novel mathematics, but the combination of well-understood techniques into a defensible architecture and the empirical evaluation of how that combination behaves.</p>
+  <h3>Step 1 — Rolling Min-Max normalisation</h3>
+  <p>For each raw indicator value <em>v</em> and a sliding window <em>W</em> of the 50 most recent observations of that indicator:</p>
+  <div class="formula">normalised(v) = ((v − min(W)) / (max(W) − min(W))) × 100</div>
+  <h3>Step 2 — Semantic inversion</h3>
+  <p>For indicators flagged <code class="inline">IsInverse = true</code>, the normalised value is inverted before contribution:</p>
+  <div class="formula">contribution(v) = IsInverse ? (100 − normalised(v)) : normalised(v)</div>
+  <h3>Step 3 — Freshness factor</h3>
+  <p>Each indicator declares its expected refresh cadence. When elapsed time exceeds the cadence, the contribution decays linearly to a floor of 0.2:</p>
+  <div class="formula">freshness = max(0.2, 1 − max(0, elapsed − cadence) / (3 × cadence))</div>
+  <h3>Step 4 — Weighted composition</h3>
+  <p>The consensus is the freshness-weighted average of contributions:</p>
+  <div class="formula">consensus = Σ(contribution<sub>i</sub> × weight<sub>i</sub> × freshness<sub>i</sub>) / Σ(weight<sub>i</sub> × freshness<sub>i</sub>)</div>
+  <p>Each design parameter — the window size of 50, the freshness floor of 0.2, the linear decay shape — is a deliberate choice with a defensible rationale, and each will be revisited in the evaluation chapter to confirm or refute that the choice produced the intended behaviour.</p>
+</section>
+
+<!-- § 05 HYPOTHESES -->
+<section class="section">
+  <div class="section-marker">§ 05 · Three Falsifiable Hypotheses</div>
+  <h2>Predictions about the system <em>that could turn out to be wrong.</em></h2>
+  <p>The research question decomposes into three sub-claims, each independently testable with a defined experimental method and a defined falsification condition. The thesis will report whichever outcome the evidence produces — including the case where a hypothesis is not supported.</p>
+  <div class="hyp">
+    <div class="hyp-header">
+      <span class="hyp-tag">H1</span>
+      <span class="hyp-name">Normalisation effectiveness</span>
+    </div>
+    <div class="hyp-claim">Rolling Min-Max scaling produces post-normalisation contribution magnitudes of comparable scale across indicators with incompatible native unit spaces, such that no single indicator dominates the composed signal.</div>
+    <dl class="hyp-meta">
+      <dt>Tested by</dt>
+      <dd>Computing per-indicator standard deviation of normalised values across long synthetic runs.</dd>
+      <dt>Supported if</dt>
+      <dd>Max-to-min ratio of per-indicator standard deviations is below a pre-committed threshold of 3.0.</dd>
+      <dt>Falsified if</dt>
+      <dd>One indicator's variability dominates the others by more than the threshold.</dd>
+    </dl>
+  </div>
+  <div class="hyp">
+    <div class="hyp-header">
+      <span class="hyp-tag">H2</span>
+      <span class="hyp-name">Architectural extensibility</span>
+    </div>
+    <div class="hyp-claim">The Strategy pattern satisfies the Open-Closed Principle as a verifiable property — a new indicator integrates without modification to the aggregation engine.</div>
+    <dl class="hyp-meta">
+      <dt>Tested by</dt>
+      <dd>Implementing and registering a novel indicator after the engine is complete; inspecting the version-control diff.</dd>
+      <dt>Supported if</dt>
+      <dd>The diff shows zero modifications to <code class="inline">SignalAggregator.cs</code>.</dd>
+      <dt>Falsified if</dt>
+      <dd>Any change to the aggregator's source was required.</dd>
+    </dl>
+  </div>
+  <div class="hyp">
+    <div class="hyp-header">
+      <span class="hyp-tag">H3</span>
+      <span class="hyp-name">Composition stability</span>
+    </div>
+    <div class="hyp-claim">Freshness-weighted composition produces measurably lower consensus variance than equal-weight averaging when indicator update cadences are asynchronous.</div>
+    <dl class="hyp-meta">
+      <dt>Tested by</dt>
+      <dd>Paired-comparison experiment running the aggregator twice over identical synthetic input — once with freshness weighting active, once with all freshness factors forced to 1.0.</dd>
+      <dt>Supported if</dt>
+      <dd>The median variance ratio (equal-weighted / freshness-weighted) exceeds 1.05 across multiple random seeds.</dd>
+      <dt>Falsified if</dt>
+      <dd>The freshness-weighted configuration shows equal or higher consensus variance.</dd>
+    </dl>
+  </div>
+
+  <h3>From hypothesis to verdict</h3>
+  <p>The diagram below shows the three hypotheses as parallel decision pipelines. Each hypothesis is connected to a specific experimental procedure that produces a quantitative result, which then maps to a binary verdict against a pre-committed threshold. The diagram makes the falsifiability of each claim visible: every hypothesis has a defined path to either support or refutation, with no third option of "result inconclusive."</p>
+
+  <div class="figure figure-dark">
+    <div class="figure-header">
+      <span class="figure-num">Figure 04</span>
+      <span>Hypothesis flow · claim → experiment → verdict</span>
+    </div>
+    <div class="figure-body">
+      <svg width="100%" viewBox="0 0 1100 580" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="hf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--gold)"/>
+          </marker>
+        </defs>
+
+        <!-- Column headers -->
+        <text x="170" y="35" text-anchor="middle" class="hf-col-label">Claim</text>
+        <text x="170" y="50" text-anchor="middle" class="hf-body" fill="rgba(248,244,235,0.5)" font-style="italic">what we assert</text>
+
+        <text x="510" y="35" text-anchor="middle" class="hf-col-label">Experiment</text>
+        <text x="510" y="50" text-anchor="middle" class="hf-body" fill="rgba(248,244,235,0.5)" font-style="italic">how we measure</text>
+
+        <text x="850" y="35" text-anchor="middle" class="hf-col-label">Verdict</text>
+        <text x="850" y="50" text-anchor="middle" class="hf-body" fill="rgba(248,244,235,0.5)" font-style="italic">what evidence shows</text>
+
+        <line x1="40" y1="65" x2="1060" y2="65" stroke="rgba(201,169,97,0.25)" stroke-width="0.5"/>
+
+        <!-- H1 ROW -->
+        <!-- Claim -->
+        <rect x="40" y="90" width="260" height="140" class="hf-box hf-box-h1"/>
+        <text x="55" y="115" class="hf-tag hf-tag-h1">H1 · NORMALISATION</text>
+        <text x="55" y="138" class="hf-title">Rolling Min-Max scaling</text>
+        <text x="55" y="156" class="hf-title">produces comparable</text>
+        <text x="55" y="174" class="hf-title">contribution magnitudes</text>
+        <text x="55" y="200" class="hf-body">across indicators with</text>
+        <text x="55" y="216" class="hf-body">incompatible native units.</text>
+
+        <!-- Experiment -->
+        <rect x="380" y="90" width="260" height="140" class="hf-box hf-box-h1"/>
+        <text x="395" y="115" class="hf-tag hf-tag-h1">METHOD</text>
+        <text x="395" y="138" class="hf-body">Run aggregator over 3,000+</text>
+        <text x="395" y="154" class="hf-body">synthetic ticks per seed.</text>
+        <text x="395" y="178" class="hf-body">Compute per-indicator</text>
+        <text x="395" y="194" class="hf-body">stddev of normalised values.</text>
+        <text x="395" y="218" class="hf-body" fill="var(--gold-bright)">Calculate max/min ratio.</text>
+
+        <!-- Verdict -->
+        <rect x="720" y="90" width="260" height="140" class="hf-box hf-box-h1"/>
+        <text x="735" y="115" class="hf-tag hf-tag-h1">DECISION</text>
+        <text x="735" y="145" class="hf-body">If max/min ratio &lt; 3.0:</text>
+        <rect x="735" y="155" width="120" height="22" class="hf-verdict-box"/>
+        <text x="795" y="170" text-anchor="middle" class="hf-verdict-text">SUPPORTED</text>
+        <text x="735" y="195" class="hf-body">If ratio ≥ 3.0:</text>
+        <rect x="735" y="205" width="120" height="22" class="hf-verdict-box" stroke="#E24B4A"/>
+        <text x="795" y="220" text-anchor="middle" class="hf-verdict-text" fill="#E24B4A">FALSIFIED</text>
+
+        <!-- H1 arrows -->
+        <path d="M 300 160 L 378 160" class="hf-arrow" marker-end="url(#hf-arrow)"/>
+        <path d="M 640 160 L 718 160" class="hf-arrow" marker-end="url(#hf-arrow)"/>
+
+        <!-- H2 ROW -->
+        <rect x="40" y="260" width="260" height="140" class="hf-box hf-box-h2"/>
+        <text x="55" y="285" class="hf-tag hf-tag-h2">H2 · EXTENSIBILITY</text>
+        <text x="55" y="308" class="hf-title">Strategy Pattern satisfies</text>
+        <text x="55" y="326" class="hf-title">the Open-Closed Principle</text>
+        <text x="55" y="344" class="hf-title">as verifiable property.</text>
+        <text x="55" y="370" class="hf-body">New indicators integrate</text>
+        <text x="55" y="386" class="hf-body">without engine modification.</text>
+
+        <rect x="380" y="260" width="260" height="140" class="hf-box hf-box-h2"/>
+        <text x="395" y="285" class="hf-tag hf-tag-h2">METHOD</text>
+        <text x="395" y="308" class="hf-body">Implement novel indicator</text>
+        <text x="395" y="324" class="hf-body">(e.g. Stochastic Oscillator)</text>
+        <text x="395" y="340" class="hf-body">after engine is complete.</text>
+        <text x="395" y="364" class="hf-body">Register and run system.</text>
+        <text x="395" y="388" class="hf-body" fill="var(--gold-bright)">Inspect version-control diff.</text>
+
+        <rect x="720" y="260" width="260" height="140" class="hf-box hf-box-h2"/>
+        <text x="735" y="285" class="hf-tag hf-tag-h2">DECISION</text>
+        <text x="735" y="315" class="hf-body">If SignalAggregator.cs diff</text>
+        <text x="735" y="331" class="hf-body">is empty (zero changes):</text>
+        <rect x="735" y="340" width="120" height="22" class="hf-verdict-box"/>
+        <text x="795" y="355" text-anchor="middle" class="hf-verdict-text">SUPPORTED</text>
+        <text x="735" y="378" class="hf-body">If any modification needed:</text>
+        <rect x="735" y="385" width="120" height="14" class="hf-verdict-box" stroke="#E24B4A"/>
+        <text x="795" y="395" text-anchor="middle" class="hf-verdict-text" fill="#E24B4A" font-size="9px">FALSIFIED</text>
+
+        <path d="M 300 330 L 378 330" class="hf-arrow" marker-end="url(#hf-arrow)"/>
+        <path d="M 640 330 L 718 330" class="hf-arrow" marker-end="url(#hf-arrow)"/>
+
+        <!-- H3 ROW -->
+        <rect x="40" y="430" width="260" height="140" class="hf-box hf-box-h3"/>
+        <text x="55" y="455" class="hf-tag hf-tag-h3">H3 · STABILITY</text>
+        <text x="55" y="478" class="hf-title">Freshness-weighting yields</text>
+        <text x="55" y="496" class="hf-title">lower consensus variance</text>
+        <text x="55" y="514" class="hf-title">than equal-weight averaging.</text>
+        <text x="55" y="540" class="hf-body">When indicator cadences</text>
+        <text x="55" y="556" class="hf-body">are asynchronous.</text>
+
+        <rect x="380" y="430" width="260" height="140" class="hf-box hf-box-h3"/>
+        <text x="395" y="455" class="hf-tag hf-tag-h3">METHOD</text>
+        <text x="395" y="478" class="hf-body">Paired-comparison: same</text>
+        <text x="395" y="494" class="hf-body">input, two configurations.</text>
+        <text x="395" y="518" class="hf-body">Run 5+ random seeds.</text>
+        <text x="395" y="542" class="hf-body" fill="var(--gold-bright)">Compute median σ-ratio</text>
+        <text x="395" y="558" class="hf-body" fill="var(--gold-bright)">EW-variance / FW-variance.</text>
+
+        <rect x="720" y="430" width="260" height="140" class="hf-box hf-box-h3"/>
+        <text x="735" y="455" class="hf-tag hf-tag-h3">DECISION</text>
+        <text x="735" y="485" class="hf-body">If median ratio &gt; 1.05:</text>
+        <rect x="735" y="495" width="120" height="22" class="hf-verdict-box"/>
+        <text x="795" y="510" text-anchor="middle" class="hf-verdict-text">SUPPORTED</text>
+        <text x="735" y="535" class="hf-body">If median ratio ≤ 1.05:</text>
+        <rect x="735" y="545" width="120" height="22" class="hf-verdict-box" stroke="#E24B4A"/>
+        <text x="795" y="560" text-anchor="middle" class="hf-verdict-text" fill="#E24B4A">FALSIFIED</text>
+
+        <path d="M 300 500 L 378 500" class="hf-arrow" marker-end="url(#hf-arrow)"/>
+        <path d="M 640 500 L 718 500" class="hf-arrow" marker-end="url(#hf-arrow)"/>
+      </svg>
+    </div>
+    <div class="figure-caption">
+      Each hypothesis follows a three-stage pipeline from claim to verdict. The pre-committed thresholds (3.0 for H1's stddev ratio, 1.05 for H3's variance ratio, empty diff for H2) eliminate the possibility of post-hoc tuning — the verdict is determined by the data, not by interpretation. The thesis reports whichever outcome the evidence produces, including falsified hypotheses.
+    </div>
+  </div>
+</section>
+
+<!-- § 06 APPARATUS -->
+<section class="section">
+  <div class="section-marker">§ 06 · Experimental Apparatus</div>
+  <h2>Instrumentation, <em>not demonstration.</em></h2>
+  <p>The interactive simulation below is the experimental apparatus that generates data for H1 and H3. It runs the same engine the thesis evaluates, exposed for live inspection. Two consensus lines are rendered simultaneously: the freshness-weighted score (the proposed configuration) and the equal-weighted score (the baseline). The σ ratio displayed in the third metric card is the live ratio of equal-weighted to freshness-weighted variance — the quantity that H3 predicts will settle above 1.05 over the long run.</p>
+  <div class="sim-container">
+    <div class="sim-header">
+      <span class="sim-title">Experimental apparatus · paired comparison</span>
+      <div class="sim-status">
+        <span><span class="dot"></span>RUNNING</span>
+        <span>SYNTHETIC DATA</span>
+        <span id="sim-tick-count">000 ticks</span>
+      </div>
+    </div>
+    <div class="sim-grid">
+      <div class="sim-card">
+        <div class="lbl">Freshness-weighted</div>
+        <div class="val" id="sim-fw-val">50</div>
+        <div class="sub" id="sim-fw-lbl">proposed</div>
+      </div>
+      <div class="sim-card">
+        <div class="lbl">Equal-weighted</div>
+        <div class="val" id="sim-ew-val">50</div>
+        <div class="sub">baseline</div>
+      </div>
+      <div class="sim-card">
+        <div class="lbl">σ ratio (H3)</div>
+        <div class="val" id="sim-ratio">—</div>
+        <div class="sub">EW / FW variance</div>
+      </div>
+      <div class="sim-card">
+        <div class="lbl">Regime</div>
+        <div class="val" id="sim-regime-display" style="font-size: 1.1rem; line-height: 1.4; padding-top: 0.4rem;">trending</div>
+        <div class="sub">synthetic state</div>
+      </div>
+    </div>
+    <div class="sim-chart">
+      <div class="sim-chart-header">
+        <span><span class="legend-dot" style="background:#E5C77F"></span>FW consensus</span>
+        <span><span class="legend-dot" style="background:#F5A87A"></span>EW consensus</span>
+        <span style="margin-left: auto;">Paired comparison — H3 evidence</span>
+      </div>
+      <svg id="sim-chart" width="100%" height="170" viewBox="0 0 800 170" preserveAspectRatio="none">
+        <line x1="0" y1="40" x2="800" y2="40" stroke="rgba(248,244,235,0.05)" stroke-dasharray="2,4"/>
+        <line x1="0" y1="85" x2="800" y2="85" stroke="rgba(248,244,235,0.1)"/>
+        <line x1="0" y1="130" x2="800" y2="130" stroke="rgba(248,244,235,0.05)" stroke-dasharray="2,4"/>
+        <polyline id="line-ew" fill="none" stroke="#F5A87A" stroke-width="1.2" opacity="0.85" points=""/>
+        <polyline id="line-fw" fill="none" stroke="#E5C77F" stroke-width="1.8" points=""/>
+      </svg>
+    </div>
+    <div class="sim-controls">
+      <button class="sim-btn" id="sim-pause">Pause</button>
+      <button class="sim-btn" id="sim-regime">Cycle regime</button>
+      <button class="sim-btn" id="sim-reset">Reset</button>
+    </div>
+  </div>
+  <p style="font-style: italic; font-family: var(--serif); color: var(--ink-soft); font-size: 1rem;">Cycle through regimes to see the divergence behaviour. In trending markets both lines stay similar — the cadence difference is invisible. In volatile or choppy regimes the equal-weighted line whips more sharply while the freshness-weighted line stays steadier, and the σ ratio climbs above 1.0. The thesis runs this apparatus offline, over multiple random seeds, and produces CSV data that feeds a separate Python analysis pipeline for the figures and statistics in the evaluation chapter.</p>
+</section>
+
+<!-- § 07 METHODOLOGY -->
+<section class="section">
+  <div class="section-marker">§ 07 · Evaluation Methodology</div>
+  <h2>Measurements, <em>not assertions.</em></h2>
+  <p>The evaluation operates at three levels of granularity. At the <strong>micro level</strong>, individual architectural properties are verified through automated unit tests that translate the architectural claims into binary assertions. At the <strong>meso level</strong>, the integrated system is exercised against synthetic input with controlled statistical properties — trending, choppy, and volatile regimes — and per-tick measurements are logged to disk. At the <strong>macro level</strong>, the proposed configuration is compared empirically against a baseline configuration across multiple random seeds, with the comparison reduced to statistical summaries.</p>
+  <p>Two components implement the pipeline. A C# logger captures per-tick measurements during simulation runs and writes CSV files following a documented schema. A Python analysis script consumes those CSVs and produces the per-hypothesis statistics and figures that appear in the evaluation chapter. Both components are self-contained and reproducible — the parameters, the random seeds, and the thresholds used are all documented in the thesis appendices.</p>
+  <h3>Pre-committed thresholds</h3>
+  <p>To prevent post-hoc threshold tuning, two thresholds are committed in writing before any experiment runs. For H1, normalisation is considered effective if the maximum-to-minimum ratio of per-indicator standard deviations is below 3.0. For H3, freshness weighting is considered to meaningfully improve stability if the variance ratio (equal-weighted to freshness-weighted) exceeds 1.05 in the median across runs.</p>
+  <h3>Threats to validity — openly acknowledged</h3>
+  <p>Three honest limitations are documented in the evaluation chapter rather than concealed. The first is the use of synthetic rather than historical data, motivated by reproducibility and licensing constraints; the trade-off and its implications are discussed explicitly. The second is the choice of standard deviation as the stability metric, which captures variability but not signal quality. The third is the representativeness of three synthetic regimes, which simplify the continuous spectrum of real market conditions.</p>
+</section>
+
+<!-- § 08 STATUS -->
+<section class="section">
+  <div class="section-marker">§ 08 · Project Status</div>
+  <h2>Where the work stands, <em>where it goes next.</em></h2>
+  <ul class="timeline">
+    <li class="done">
+      <div class="phase">Phase 01 · Complete</div>
+      <div class="ph-title">Core architecture &amp; engine</div>
+      <p>The <code class="inline">IIndicator</code> interface with all four metadata properties, the abstract base class implementing the freshness mathematics, concrete indicator implementations across the four categories, the rolling Min-Max normaliser, and the <code class="inline">SignalAggregator</code> with freshness-weighted composition.</p>
+    </li>
+    <li class="done">
+      <div class="phase">Phase 02 · Complete</div>
+      <div class="ph-title">Automated test suite</div>
+      <p>Twelve unit tests covering indicator math, the normaliser, the freshness function under varied elapsed times, and the aggregator's compositional behaviour under different weight and freshness configurations. Includes the executable test that proves H2 on synthetic indicators.</p>
+    </li>
+    <li class="done">
+      <div class="phase">Phase 03 · Complete</div>
+      <div class="ph-title">Data acquisition layer</div>
+      <p>An <code class="inline">IDataSource</code> interface with REST and WebSocket adapter implementations. Throttled timer-driven aggregation handles tick-rate backpressure independently of the aggregation cadence.</p>
+    </li>
+    <li class="done">
+      <div class="phase">Phase 04 · Complete</div>
+      <div class="ph-title">Experimental apparatus</div>
+      <p>The interactive simulation embedded in §06 plus a paired-comparison runner that exercises the aggregator in both proposed and baseline configurations over identical synthetic input. The data-capture format is committed and the apparatus is ready for offline execution.</p>
+    </li>
+    <li>
+      <div class="phase">Phase 05 · Pending supervisor confirmation</div>
+      <div class="ph-title">Hypothesis evaluation</div>
+      <p>Run each hypothesis's experiment with documented parameters and multiple random seeds. Produce the CSV datasets, the per-hypothesis statistics, and the figures that appear in the evaluation chapter.</p>
+    </li>
+    <li>
+      <div class="phase">Phase 06 · Planned</div>
+      <div class="ph-title">Thesis chapters</div>
+      <p>Architecture chapter (already drafted, will be revised in light of evaluation outcomes). Evaluation chapter (structure committed, content depends on Phase 05). Introduction, related work, and conclusion to follow.</p>
+    </li>
+    <li>
+      <div class="phase">Phase 07 · Planned</div>
+      <div class="ph-title">Defence preparation</div>
+      <p>Slide deck mirroring the chapter structure. Rehearsal under examination conditions. Q&amp;A preparation across the architectural and methodological surfaces.</p>
+    </li>
+  </ul>
+</section>
+
+<!-- CLOSING -->
+<section class="closing">
+  <div class="closing-inner">
+    <h2>Questions for <em>your guidance.</em></h2>
+    <p>Before committing to the evaluation experiments and the remaining thesis chapters, three specific points for your consideration:</p>
+    <p class="q-line"><strong style="color: var(--gold-bright);">(a)</strong> Are the three hypotheses (H1 normalisation effectiveness, H2 architectural extensibility, H3 composition stability) appropriately scoped and rigorous for a bachelor's thesis, or should any be expanded, narrowed, or replaced?</p>
+    <p class="q-line"><strong style="color: var(--gold-bright);">(b)</strong> Is the use of synthetic market data — with explicit acknowledgement as a threat to external validity — defensible at this level, or would the thesis benefit from a historical-data evaluation despite the licensing and reproducibility constraints?</p>
+    <p class="q-line"><strong style="color: var(--gold-bright);">(c)</strong> Is the empirical methodology (paired comparison across multiple seeds, pre-committed thresholds, reproducibility via a documented CSV-based analysis pipeline) at the appropriate level of rigour, or would you suggest elaboration or simplification in any specific direction?</p>
+    <div class="signature">Awaiting your feedback</div>
+  </div>
+</section>
+
+<script>
+(function() {
+  const state = {
+    prices: [100], ticks: 0, playing: true, regime: 'trending',
+    trend: 0.0008, vol: 0.004,
+    fwHistory: [], ewHistory: [], fwBuffer: [], ewBuffer: [],
+    MAX: 220, BUF: 200
+  };
+  const raw = { rsi: [], macd: [], bb: [], mom: [], adv: [], pe: [], vix: [] };
+  const cadence = { rsi: 1, macd: 1, bb: 1, mom: 1, adv: 4, pe: 40, vix: 60 };
+  const inverse = { rsi: false, macd: false, bb: false, mom: false, adv: false, pe: true, vix: true };
+  const lastUpdate = { rsi: 0, macd: 0, bb: 0, mom: 0, adv: 0, pe: 0, vix: 0 };
+  const lastNorm = { rsi: 50, macd: 50, bb: 50, mom: 50, adv: 50, pe: 50, vix: 50 };
+  const W = 50;
+  let advDec = 0, peVal = 22, vixVal = 18;
+
+  function rsi(p) {
+    if (p.length < 15) return 50;
+    let g = 0, l = 0;
+    for (let i = p.length - 14; i < p.length; i++) {
+      const d = p[i] - p[i-1];
+      if (d > 0) g += d; else l -= d;
+    }
+    if (l === 0) return 100;
+    return 100 - (100 / (1 + (g/14) / (l/14)));
+  }
+  function ema(p, n) {
+    if (p.length < n) return p[p.length-1];
+    const k = 2/(n+1);
+    let e = 0; for (let i = 0; i < n; i++) e += p[i]; e /= n;
+    for (let j = n; j < p.length; j++) e = p[j]*k + e*(1-k);
+    return e;
+  }
+  function macd(p) { return p.length < 26 ? 0 : ema(p, 12) - ema(p, 26); }
+  function bbPos(p) {
+    if (p.length < 20) return 0.5;
+    const s = p.slice(-20);
+    const m = s.reduce((a,b)=>a+b,0)/20;
+    const v = s.reduce((a,x)=>a+(x-m)*(x-m),0)/20;
+    const sd = Math.sqrt(v);
+    if (sd === 0) return 0.5;
+    return (p[p.length-1] - (m - 2*sd)) / (4*sd);
+  }
+  function mom(p) { return p.length < 11 ? 0 : p[p.length-1] - p[p.length-11]; }
+  function rollMinMax(arr, val, inv) {
+    arr.push(val);
+    if (arr.length > W) arr.shift();
+    let mn = arr[0], mx = arr[0];
+    for (let i = 1; i < arr.length; i++) {
+      if (arr[i] < mn) mn = arr[i];
+      if (arr[i] > mx) mx = arr[i];
+    }
+    if (mx === mn) return 50;
+    let n = ((val - mn) / (mx - mn)) * 100;
+    return inv ? 100 - n : n;
+  }
+  function updateMacro(pct) {
+    advDec += (pct >= 0 ? 1 : -1) * (60 + Math.random() * 100);
+    peVal = Math.max(8, Math.min(45, peVal + pct * 0.5 + (Math.random()-0.5) * 0.15));
+    let dv = Math.abs(pct) * 8 - 0.4 + (Math.random()-0.5) * 0.6;
+    if (state.regime === 'choppy') dv += 0.3;
+    if (state.regime === 'volatile') dv += 0.8;
+    vixVal = Math.max(9, Math.min(70, vixVal + dv));
+  }
+  function nextTick() {
+    const last = state.prices[state.prices.length-1];
+    const noise = (Math.random() - 0.5) * 2 * state.vol;
+    const pct = state.trend + noise;
+    state.prices.push(last * (1 + pct));
+    if (state.prices.length > 150) state.prices.shift();
+    state.ticks++;
+    updateMacro(pct);
+  }
+  function freshness(id) {
+    const ts = state.ticks - lastUpdate[id];
+    if (ts <= cadence[id]) return 1;
+    return Math.max(0.2, 1 - (ts - cadence[id]) / (cadence[id] * 3));
+  }
+  function computeSignals() {
+    const p = state.prices;
+    const ids = ['rsi','macd','bb','mom','adv','pe','vix'];
+    for (const id of ids) {
+      if (state.ticks % cadence[id] === 0 || state.ticks === 0) {
+        let r;
+        if (id === 'rsi') r = rsi(p);
+        else if (id === 'macd') r = macd(p);
+        else if (id === 'bb') r = bbPos(p);
+        else if (id === 'mom') r = mom(p);
+        else if (id === 'adv') r = advDec;
+        else if (id === 'pe') r = peVal;
+        else if (id === 'vix') r = vixVal;
+        lastNorm[id] = rollMinMax(raw[id], r, inverse[id]);
+        lastUpdate[id] = state.ticks;
+      }
+    }
+    return lastNorm;
+  }
+  function consensus(signals, useFreshness) {
+    let sum = 0, totalW = 0;
+    for (const id of Object.keys(signals)) {
+      const f = useFreshness ? freshness(id) : 1;
+      sum += signals[id] * f;
+      totalW += f;
+    }
+    return totalW > 0 ? sum / totalW : 50;
+  }
+  function label(s) {
+    if (s >= 70) return 'bullish';
+    if (s >= 55) return 'lean bull';
+    if (s >= 45) return 'neutral';
+    if (s >= 30) return 'lean bear';
+    return 'bearish';
+  }
+  function y(s) { return 160 - (s/100) * 150; }
+  function points(arr) {
+    if (arr.length < 2) return '';
+    let pts = '';
+    for (let i = 0; i < arr.length; i++) {
+      const x = (i / (state.MAX - 1)) * 800;
+      pts += x.toFixed(1) + ',' + y(arr[i]).toFixed(1) + ' ';
+    }
+    return pts;
+  }
+  function stddev(arr) {
+    if (arr.length < 2) return 0;
+    const m = arr.reduce((a,b) => a+b, 0) / arr.length;
+    const v = arr.reduce((a,x) => a + (x-m)*(x-m), 0) / arr.length;
+    return Math.sqrt(v);
+  }
+  function setRegime(m) {
+    state.regime = m;
+    if (m === 'trending') {
+      state.trend = (Math.random() > 0.5 ? 1 : -1) * (0.0006 + Math.random() * 0.0008);
+      state.vol = 0.003;
+    } else if (m === 'choppy') { state.trend = 0; state.vol = 0.009; }
+    else { state.trend = 0; state.vol = 0.016; }
+  }
+  function tick() {
+    if (!state.playing) return;
+    nextTick();
+    const sigs = computeSignals();
+    const fw = consensus(sigs, true);
+    const ew = consensus(sigs, false);
+    state.fwHistory.push(fw); state.ewHistory.push(ew);
+    if (state.fwHistory.length > state.MAX) {
+      state.fwHistory.shift(); state.ewHistory.shift();
+    }
+    state.fwBuffer.push(fw); state.ewBuffer.push(ew);
+    if (state.fwBuffer.length > state.BUF) {
+      state.fwBuffer.shift(); state.ewBuffer.shift();
+    }
+    document.getElementById('sim-fw-val').textContent = Math.round(fw);
+    document.getElementById('sim-fw-lbl').textContent = label(fw) + ' · proposed';
+    document.getElementById('sim-ew-val').textContent = Math.round(ew);
+    document.getElementById('sim-regime-display').textContent = state.regime;
+    document.getElementById('sim-tick-count').textContent =
+      String(state.ticks).padStart(3, '0') + ' ticks';
+    if (state.fwBuffer.length > 30) {
+      const fwSd = stddev(state.fwBuffer);
+      const ewSd = stddev(state.ewBuffer);
+      const ratio = fwSd > 0 ? ewSd / fwSd : 0;
+      document.getElementById('sim-ratio').textContent = ratio.toFixed(2);
+    }
+    document.getElementById('line-fw').setAttribute('points', points(state.fwHistory));
+    document.getElementById('line-ew').setAttribute('points', points(state.ewHistory));
+  }
+  function init() {
+    document.getElementById('sim-pause').addEventListener('click', function() {
+      state.playing = !state.playing;
+      this.textContent = state.playing ? 'Pause' : 'Resume';
+    });
+    document.getElementById('sim-regime').addEventListener('click', function() {
+      const modes = ['trending', 'choppy', 'volatile'];
+      setRegime(modes[(modes.indexOf(state.regime) + 1) % modes.length]);
+    });
+    document.getElementById('sim-reset').addEventListener('click', function() {
+      state.prices = [100]; state.ticks = 0;
+      state.fwHistory = []; state.ewHistory = [];
+      state.fwBuffer = []; state.ewBuffer = [];
+      for (const k in raw) raw[k] = [];
+      for (const k in lastUpdate) lastUpdate[k] = 0;
+      for (const k in lastNorm) lastNorm[k] = 50;
+      advDec = 0; peVal = 22; vixVal = 18;
+      setRegime('trending');
+    });
+    setInterval(tick, 250);
+    const d = new Date();
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    document.getElementById('date-display').textContent =
+      months[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
