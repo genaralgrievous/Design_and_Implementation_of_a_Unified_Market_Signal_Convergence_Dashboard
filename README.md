@@ -1,0 +1,229 @@
+# Strategy Pattern for Heterogeneous Market Signal Aggregation
+
+> Bachelor's thesis project investigating whether the Strategy design pattern, combined with dimensional normalisation and freshness-aware weighting, can compose market indicators from heterogeneous unit spaces into an aggregation architecture that is measurably **stable**, **extensible**, and **testable**.
+
+[![Language](https://img.shields.io/badge/language-C%23%20.NET%208-512BD4)](https://dotnet.microsoft.com/)
+[![Analysis](https://img.shields.io/badge/analysis-Python%203.10%2B-3776AB)](https://www.python.org/)
+[![License](https://img.shields.io/badge/license-Academic-blue)](#license)
+[![Status](https://img.shields.io/badge/status-WIP%20%C2%B7%20pre--evaluation-orange)](#project-status)
+
+---
+
+## Research question
+
+> **To what extent can the Strategy design pattern, combined with dimensional normalisation and freshness-aware weighting, compose data sources from heterogeneous unit spaces into an aggregation architecture that is measurably stable, extensible, and testable?**
+
+This question is investigated in the concrete setting of financial market signal aggregation, where the input data exhibits three distinct forms of heterogeneity (dimensional, semantic, temporal) in pronounced ways. The architectural lessons generalise to any pipeline composing divergent inputs — telemetry aggregation, sensor fusion, distributed observability.
+
+## Three falsifiable hypotheses
+
+The research question decomposes into three sub-claims, each independently testable with a pre-committed success threshold:
+
+| Hypothesis | Claim | Supported if |
+|---|---|---|
+| **H1** · Normalisation effectiveness | Rolling Min-Max scaling produces contribution magnitudes of comparable scale across indicators with incompatible native units. | Max/min ratio of per-indicator stddev < **3.0** |
+| **H2** · Architectural extensibility | The Strategy Pattern satisfies the Open-Closed Principle as a verifiable property. | Empty git diff on `SignalAggregator.cs` after adding a novel indicator |
+| **H3** · Composition stability | Freshness-weighted composition produces lower consensus variance than equal-weight averaging under asynchronous cadences. | Median variance ratio (EW/FW) > **1.05** across ≥ 5 seeds |
+
+Thresholds were committed in writing before any experiment was run. The thesis reports whichever outcome the evidence produces, including falsified hypotheses.
+
+---
+
+## Architecture at a glance
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│  Tier 1 · Data Acquisition                                      │
+│  ┌─────────────────┐  ┌────────────────┐  ┌─────────────────┐   │
+│  │  Binance WS     │  │  Alpha Vantage │  │  Mock feeds     │   │
+│  │  (live ticks)   │  │  (REST hist.)  │  │  (synthetic)    │   │
+│  └────────┬────────┘  └────────┬───────┘  └────────┬────────┘   │
+└───────────┼────────────────────┼───────────────────┼────────────┘
+            └────────────────────┴───────────────────┘
+                                 │
+                                 ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  Tier 2 · Indicator Strategies (IIndicator implementations)     │
+│                                                                 │
+│  Price-derived ─ Oscillator (RSI) · Momentum (MACD) · BB · Mom  │
+│  External-feed ─ Volatility (VIX↑) · Ratio (P/E↑) · Breadth     │
+│  (↑ = inverse semantics)                                        │
+└────────────────────────────────┬────────────────────────────────┘
+                                 │
+                                 ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  Tier 3 · SignalAggregator                                      │
+│  normalise · invert · freshness-weight · compose → consensus    │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+The `IIndicator` interface carries four metadata properties — `Name`, `IsInverse`, `Cadence`, `LastUpdate` — each of which exists to address one of the three heterogeneity dimensions. The aggregator depends only on the interface, never on concrete classes. This is the Open-Closed Principle made structural.
+
+See `docs/thesis/Chapter3_Architecture.md` for the full architectural derivation and `docs/diagrams/` for UML class, sequence, and hypothesis-flow diagrams.
+
+---
+
+## The four-step composition
+
+The aggregator performs four operations on each tick, in order:
+
+**1. Rolling Min-Max normalisation** — for each raw indicator value `v` and a sliding window `W` of the most recent 50 observations:
+```
+normalised(v) = ((v − min(W)) / (max(W) − min(W))) × 100
+```
+
+**2. Semantic inversion** — for indicators where `IsInverse = true` (e.g. VIX, P/E):
+```
+contribution(v) = IsInverse ? (100 − normalised(v)) : normalised(v)
+```
+
+**3. Freshness factor** — linear decay past the cadence boundary, floored at 0.2:
+```
+freshness = max(0.2, 1 − max(0, elapsed − cadence) / (3 × cadence))
+```
+
+**4. Weighted composition** — freshness-weighted average of contributions:
+```
+consensus = Σ(contribution_i × weight_i × freshness_i) / Σ(weight_i × freshness_i)
+```
+
+---
+
+## Repository structure
+
+```
+.
+├── README.md                              ← you are here
+├── src/
+│   └── SignalConvergence/
+│       ├── SignalConvergence.cs           ← IIndicator + concrete indicators + aggregator
+│       ├── DataAcquisition.cs             ← IDataSource + Binance/AlphaVantage adapters
+│       ├── EvaluationLogger.cs            ← CSV logger for empirical data capture
+│       └── Program.cs                     ← runnable entry point (live / simulated modes)
+├── tests/
+│   └── SignalConvergence.Tests.cs         ← 12 unit tests, including H2 proof
+├── analysis/
+│   └── analyze_evaluation.py              ← Python pipeline: CSVs → figures + JSON summary
+├── docs/
+│   ├── thesis/
+│   │   ├── Chapter3_Architecture.md       ← architecture chapter draft
+│   │   └── Thesis_Academic_Skeleton.md    ← research question, hypotheses, evaluation outline
+│   ├── diagrams/                          ← UML class, sequence, hypothesis-flow SVGs
+│   ├── Project_Introduction_Report.html   ← supervisor-facing report (open in browser)
+│   ├── Project_Continuation_Plan.md       ← phase-by-phase roadmap to defence
+│   └── Evaluation_Pipeline_README.md      ← end-to-end evaluation workflow
+└── forms/
+    └── Application_thesis_FINAL.docx      ← official approval application
+```
+
+---
+
+## Getting started
+
+### Prerequisites
+
+- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) for the implementation and tests
+- [Python 3.10+](https://www.python.org/downloads/) for the evaluation analysis pipeline
+
+### Run the simulation (no network required)
+
+```bash
+cd src/SignalConvergence
+dotnet run -- --simulated
+```
+
+This generates synthetic ticks locally and prints per-tick prices alongside a 250 ms consensus update with a console progress bar. Useful for the thesis demonstration when network access is restricted or rate limits are a concern.
+
+### Run against live data (Binance)
+
+```bash
+dotnet run -- --live
+```
+
+Connects to the Binance WebSocket for real BTC/USDT ticks and runs the same aggregation pipeline.
+
+### Run the test suite
+
+```bash
+cd tests
+dotnet test
+```
+
+Twelve tests covering indicator math, the rolling normaliser, the freshness function, and the aggregator's compositional behaviour. The `New_Indicator_Type_Plugs_In_Without_Changes` test is the executable proof of H2.
+
+### Run the evaluation pipeline
+
+```bash
+# Step 1: produce empirical data (run with multiple seeds)
+cd src/SignalConvergence
+dotnet run -- --evaluate --ticks 3000 --seed 42 --output ../../runs/run_seed42.csv
+# ... repeat for seeds 43, 44, 45, 46
+
+# Step 2: analyse the data
+cd ../../analysis
+python3 -m venv venv && source venv/bin/activate
+pip install pandas matplotlib numpy
+python analyze_evaluation.py ../runs --output ../figures
+```
+
+This produces three figures (`h1_normalization_distributions.png`, `h3_consensus_traces.png`, `h3_variance_comparison.png`) and a `evaluation_summary.json` with all numerical results. See `docs/Evaluation_Pipeline_README.md` for the full workflow.
+
+---
+
+## Visual preview
+
+The introduction report at `docs/Project_Introduction_Report.html` is a self-contained HTML document with five embedded visual artefacts:
+
+- **Figure 01** — architecture overview (three-tier data flow)
+- **Figure 02** — UML class diagram (interface contract and strategy realisations)
+- **Figure 03** — sequence diagram (tick lifecycle with two timing zones)
+- **Figure 04** — hypothesis flow (claim → experiment → verdict for H1/H2/H3)
+- **Interactive simulation** — paired-comparison apparatus with live σ-ratio for H3
+
+Open the file in any modern browser. No build step, no dependencies beyond Google Fonts.
+
+---
+
+## Project status
+
+Tracked phase-by-phase in `docs/Project_Continuation_Plan.md`. Current state:
+
+- ✅ **Phase 01** — Core architecture & engine (interface, normaliser, aggregator)
+- ✅ **Phase 02** — Automated test suite (12 tests, including H2 proof)
+- ✅ **Phase 03** — Data acquisition layer (REST + WebSocket adapters)
+- ✅ **Phase 04** — Experimental apparatus (logger + Python analysis pipeline)
+- 🟡 **Phase 05** — Hypothesis evaluation runs (in progress)
+- ⬜ **Phase 06** — Remaining thesis chapters (introduction, related work, evaluation, conclusion)
+- ⬜ **Phase 07** — Defence preparation
+
+---
+
+## Threats to validity
+
+The evaluation acknowledges three limitations explicitly rather than concealing them:
+
+1. **Synthetic vs historical data** — controlled experiments use synthetic ticks with regime parameters that can be reproduced exactly. Historical market data was excluded due to licensing constraints and reproducibility concerns. The thesis discusses the trade-off rather than overstating conclusions.
+2. **Standard deviation as the stability metric** — captures variability but not signal quality. A perfectly flat consensus has zero variance but no information; the chapter discusses why low variance is the appropriate target in this specific context.
+3. **Three-regime synthetic data** — simplifies the continuous spectrum of real market conditions. The chapter documents what extensions would address this and why they lie outside the bachelor's thesis scope.
+
+---
+
+## Author and supervision
+
+**Author** — Can Aydogan · Student ID 34500
+**Field** — IT, Application Programming, Group 01/A
+**Supervisor** — Prof. Marcin Paprzycki
+
+This work is submitted as a Bachelor's thesis at the Faculty of Engineering and Management.
+
+---
+
+## License
+
+This is an academic project. Source code is provided for thesis demonstration and evaluation purposes. If you want to reuse any portion of this code in your own work, please open an issue first — I'm happy to discuss appropriate reuse and citation.
+
+---
+
+## Acknowledgements
+
+The implementation uses [Skender.Stock.Indicators](https://github.com/DaveSkender/Stock.Indicators.NET) for the underlying indicator mathematics. The architectural contribution of this thesis is the normalisation, freshness-weighting, and aggregation layer built on top of those primitives.
