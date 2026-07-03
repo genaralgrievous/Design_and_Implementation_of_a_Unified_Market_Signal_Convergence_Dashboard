@@ -214,6 +214,11 @@ namespace SignalConvergence.Data
         public event Action<double>? ConsensusUpdated;
         public event Action<Tick>? TickReceived;
 
+        /// <summary>Full per-indicator decomposition of each aggregation
+        /// cycle — consumed by the web dashboard. Fired alongside
+        /// ConsensusUpdated from the same pass, so both always agree.</summary>
+        public event Action<ConsensusBreakdown>? BreakdownUpdated;
+
         public DataService(IDataSource source, SignalAggregator aggregator,
                            TimeSpan aggregationInterval)
         {
@@ -252,8 +257,9 @@ namespace SignalConvergence.Data
                 if (_prices.Count < 30) return;
                 snapshot = _prices.ToArray();
             }
-            var score = _aggregator.Consensus(snapshot);
-            ConsensusUpdated?.Invoke(score);
+            var breakdown = _aggregator.ConsensusDetailed(snapshot);
+            ConsensusUpdated?.Invoke(breakdown.FreshnessWeighted);
+            BreakdownUpdated?.Invoke(breakdown);
         }
     }
 }

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using SignalConvergence.Data;
 using SignalConvergence.Evaluation;
+using SignalConvergence.Web;
 
 namespace SignalConvergence
 {
@@ -20,11 +21,20 @@ namespace SignalConvergence
     ///   --evaluate      runs the thesis evaluation harness and writes a CSV
     ///                   (--ticks N --seed S --output path)
     ///
+    /// Add --web [--port N] to --live or --simulated to serve the browser
+    /// dashboard (default http://localhost:5088). The page renders the real
+    /// aggregator output pushed over a WebSocket — no math in the browser.
+    ///
     /// Defaults to simulated so this runs on any machine without internet access
     /// and never hits an external rate limit during a thesis demo.
     /// </summary>
     public class Program
     {
+        // Display metadata per registered indicator (semantic direction and
+        // cadence), captured at registration for the dashboard payload.
+        private static readonly Dictionary<string, (bool IsInverse, double CadenceMs)>
+            IndicatorMeta = new();
+
         public static async Task Main(string[] args)
         {
             if (args.Length > 0 && args[0] == "--evaluate")
@@ -33,12 +43,21 @@ namespace SignalConvergence
                 return;
             }
 
-            var mode = args.Length > 0 && args[0] == "--live" ? "live" : "simulated";
+            var mode = args.Contains("--live") ? "live" : "simulated";
             var symbol = mode == "live" ? "BTCUSDT" : "DEMO";
+
+            DashboardServer? server = null;
+            if (args.Contains("--web"))
+            {
+                server = new DashboardServer(IntArg(args, "--port", 5088));
+                await server.StartAsync();
+            }
 
             Console.WriteLine("=================================================");
             Console.WriteLine("  Unified Signal Convergence Dashboard");
             Console.WriteLine($"  Mode: {mode}    Symbol: {symbol}");
+            if (server is not null)
+                Console.WriteLine($"  Web dashboard: http://localhost:{server.Port}");
             Console.WriteLine("=================================================");
             Console.WriteLine();
 
@@ -47,9 +66,11 @@ namespace SignalConvergence
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
             if (mode == "live")
-                await RunLiveMode(aggregator, symbol, cts.Token);
+                await RunLiveMode(aggregator, symbol, server, cts.Token);
             else
-                await RunSimulatedMode(aggregator, cts.Token);
+                await RunSimulatedMode(aggregator, server, cts.Token);
+
+            if (server is not null) await server.DisposeAsync();
 
             Console.WriteLine();
             Console.WriteLine("Shutdown complete.");
@@ -60,18 +81,28 @@ namespace SignalConvergence
             var aggregator = new SignalAggregator();
 
             // Price-derived indicators — refresh on every tick
-            aggregator.Register(new RsiIndicator(period: 14), weight: 15);
-            aggregator.Register(new MacdIndicator(12, 26), weight: 20);
-            aggregator.Register(new BollingerIndicator(20), weight: 15);
-            aggregator.Register(new MomentumIndicator(10), weight: 10);
+            Register(aggregator, new RsiIndicator(period: 14), weight: 15);
+            Register(aggregator, new MacdIndicator(12, 26), weight: 20);
+            Register(aggregator, new BollingerIndicator(20), weight: 15);
+            Register(aggregator, new MomentumIndicator(10), weight: 10);
 
             // External-feed indicators — slower cadences, inverse semantics
-            // for VIX and P/E, direct semantics for market breadth
-            aggregator.Register(new VixIndicator(MockVixFeed()), weight: 15);
-            aggregator.Register(new PriceEarningsIndicator(MockPeFeed()), weight: 10);
-            aggregator.Register(new CadencedFeedIndicator(
+            // for VIX and P/E, direct semantics for market breadth.
+            // Feeds arrive intermittently (cadence x jitter up to 3x), so
+            // freshness decay — and the FW/EW divergence it causes — is
+            // actually observable in the demo, mirroring real feed behavior.
+            Register(aggregator, new CadencedFeedIndicator(
+                "VIX", isInverse: true, TimeSpan.FromSeconds(15),
+                Intermittent(MockVixFeed(), TimeSpan.FromSeconds(15)),
+                initialValue: 18.0), weight: 15);
+            Register(aggregator, new CadencedFeedIndicator(
+                "P/E ratio", isInverse: true, TimeSpan.FromSeconds(10),
+                Intermittent(MockPeFeed(), TimeSpan.FromSeconds(10)),
+                initialValue: 22.0), weight: 10);
+            Register(aggregator, new CadencedFeedIndicator(
                 "Breadth (adv/dec)", isInverse: false, TimeSpan.FromSeconds(5),
-                MockBreadthFeed(), initialValue: 50.0), weight: 15);
+                Intermittent(MockBreadthValue(), TimeSpan.FromSeconds(5)),
+                initialValue: 50.0), weight: 15);
 
             Console.WriteLine("Registered indicators:");
             foreach (var (name, isStale, freshness) in aggregator.StalenessReport())
@@ -79,6 +110,30 @@ namespace SignalConvergence
             Console.WriteLine();
 
             return aggregator;
+        }
+
+        private static void Register(SignalAggregator aggregator, IIndicator indicator, double weight)
+        {
+            aggregator.Register(indicator, weight);
+            IndicatorMeta[indicator.Name] =
+                (indicator.IsInverse, indicator.Cadence.TotalMilliseconds);
+        }
+
+        private static DashboardFrame BuildFrame(
+            string mode, string symbol, double price, string regime, ConsensusBreakdown b)
+        {
+            var indicators = b.Indicators.Select(s =>
+            {
+                var meta = IndicatorMeta.TryGetValue(s.Name, out var m)
+                    ? m : (IsInverse: false, CadenceMs: 0.0);
+                return new DashboardIndicator(
+                    s.Name, s.Raw, s.Normalized, s.Freshness, s.Weight,
+                    meta.IsInverse, meta.CadenceMs);
+            }).ToList();
+
+            return new DashboardFrame(
+                DateTime.UtcNow, mode, symbol, price, regime,
+                b.FreshnessWeighted, b.EqualWeighted, indicators);
         }
 
         private static Func<double> MockVixFeed()
@@ -107,7 +162,7 @@ namespace SignalConvergence
             };
         }
 
-        private static Func<(double, bool)> MockBreadthFeed()
+        private static Func<double> MockBreadthValue()
         {
             var rng = new Random();
             var current = 50.0;
@@ -115,7 +170,29 @@ namespace SignalConvergence
             {
                 current += (rng.NextDouble() - 0.5) * 4;
                 current = Math.Max(5, Math.Min(95, current));
-                return (current, true);
+                return current;
+            };
+        }
+
+        /// <summary>
+        /// Wraps a value generator as an intermittently-arriving feed: a new
+        /// observation is produced only after the nominal cadence times a
+        /// random jitter in [1, 3] has elapsed. Between arrivals the indicator
+        /// serves its cached value and its freshness decays — making the
+        /// freshness mechanism visible in the live/simulated demo.
+        /// </summary>
+        private static Func<(double, bool)> Intermittent(
+            Func<double> nextValue, TimeSpan nominalCadence)
+        {
+            var rng = new Random();
+            var nextArrival = SignalClock.Now();   // first observation arrives immediately
+            return () =>
+            {
+                var now = SignalClock.Now();
+                if (now < nextArrival) return (0, false);
+                nextArrival = now + TimeSpan.FromMilliseconds(
+                    nominalCadence.TotalMilliseconds * (1 + rng.NextDouble() * 2));
+                return (nextValue(), true);
             };
         }
 
@@ -168,18 +245,27 @@ namespace SignalConvergence
         }
 
         private static async Task RunLiveMode(
-            SignalAggregator aggregator, string symbol, CancellationToken ct)
+            SignalAggregator aggregator, string symbol, DashboardServer? server,
+            CancellationToken ct)
         {
             using var http = new HttpClient();
             var source = new BinanceDataSource(http);
             var service = new DataService(source, aggregator,
                 aggregationInterval: TimeSpan.FromMilliseconds(250));
 
+            var lastPrice = 0.0;
             service.TickReceived += tick =>
+            {
+                lastPrice = tick.Price;
                 Console.Write(FormattableString.Invariant($"\r[tick] {tick.Symbol} {tick.Price,12:F2}  "));
+            };
 
             service.ConsensusUpdated += score =>
                 Console.WriteLine($"  → consensus: {FormatScore(score)}");
+
+            if (server is not null)
+                service.BreakdownUpdated += breakdown =>
+                    server.Broadcast(BuildFrame("live", symbol, lastPrice, "live", breakdown));
 
             Console.WriteLine($"Connecting to {source.ProviderName} for {symbol}...");
             Console.WriteLine("Press Ctrl+C to stop.");
@@ -194,7 +280,7 @@ namespace SignalConvergence
         }
 
         private static async Task RunSimulatedMode(
-            SignalAggregator aggregator, CancellationToken ct)
+            SignalAggregator aggregator, DashboardServer? server, CancellationToken ct)
         {
             Console.WriteLine("Generating synthetic ticks (250ms cadence).");
             Console.WriteLine("Press Ctrl+C to stop.");
@@ -221,8 +307,10 @@ namespace SignalConvergence
                 if ((DateTime.UtcNow - lastConsensusTime).TotalMilliseconds >= 250
                     && prices.Count >= 30)
                 {
-                    var score = aggregator.Consensus(prices);
-                    Console.WriteLine($"  → consensus: {FormatScore(score)}");
+                    var breakdown = aggregator.ConsensusDetailed(prices);
+                    Console.WriteLine($"  → consensus: {FormatScore(breakdown.FreshnessWeighted)}");
+                    server?.Broadcast(BuildFrame(
+                        "simulated", "DEMO", next, RegimeLabel(trend, vol), breakdown));
                     lastConsensusTime = DateTime.UtcNow;
                 }
 
@@ -238,6 +326,14 @@ namespace SignalConvergence
                 try { await Task.Delay(250, ct); }
                 catch (OperationCanceledException) { break; }
             }
+        }
+
+        private static string RegimeLabel(double trend, double vol)
+        {
+            if (vol > 0.008) return "volatile";
+            if (trend > 0.0005) return "trend_up";
+            if (trend < -0.0005) return "trend_down";
+            return "choppy";
         }
 
         private static string FormatScore(double score)

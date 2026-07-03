@@ -7,5 +7,15 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Web dashboard ("web" flag): Kestrel + WebSockets from the shared framework -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Dashboard static assets must sit next to the binary so the web mode
+         works regardless of the working directory it is launched from -->
+    <None Include="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
 </Project>

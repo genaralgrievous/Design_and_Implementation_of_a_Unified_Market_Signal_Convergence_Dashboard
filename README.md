@@ -146,6 +146,20 @@ dotnet run -- --live
 
 Connects to the Binance WebSocket for real BTC/USDT ticks and runs the same aggregation pipeline.
 
+### Web dashboard
+
+```bash
+dotnet run -- --simulated --web        # or: --live --web
+# then open http://localhost:5088     (--port N to change)
+```
+
+Serves a browser dashboard rendering the real engine's output, pushed over a
+WebSocket every aggregation cycle: consensus under both weighting
+configurations (the H3 comparison, live), and per-indicator raw values in
+native units beside their normalized 0–100 contributions and decaying
+freshness factors (the H1 story, live). The browser performs no indicator
+math — it renders exactly what the C# `SignalAggregator` computed.
+
 ### Run the test suite
 
 ```bash

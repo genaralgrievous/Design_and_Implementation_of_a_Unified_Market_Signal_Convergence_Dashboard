@@ -186,3 +186,30 @@ then correctly flags as novel.
 Also fixed: `evaluation_summary.json` serialized numpy values as strings
 ("supported": "True"); all metrics are now proper JSON numbers/booleans.
 Deprecated `boxplot(labels=)` → `tick_labels` for the pinned matplotlib 3.10.
+
+## 2026-07-03 — Web dashboard connected to the real engine
+
+**Chose:** An in-process Kestrel host (`--web` flag, `DashboardServer.cs`)
+pushing each real aggregation cycle over a raw WebSocket to a static
+vanilla-JS page. The browser renders per-indicator raw/normalized/freshness/
+weight plus both consensus configurations; it performs **no indicator math**.
+
+**Alternatives:** (a) Polishing the standalone JS simulation embedded in the
+introduction report — rejected as primary artifact because it reimplements the
+math in JavaScript and is therefore a lookalike, not evidence of the real
+system (it remains as a defense fallback); (b) SignalR / a JS framework —
+rejected as unnecessary dependencies for a one-page evidence display.
+
+**Why:** The thesis claims the architecture makes heterogeneous data readable;
+the dashboard makes the two invisible mechanisms visible live: normalization
+(seven incompatible native units side-by-side on one 0–100 scale — H1) and
+freshness decay causing FW/EW divergence (H3). `SignalAggregator` was not
+modified — the server consumes the existing `ConsensusDetailed` output, so
+the pre-H2 baseline remains clean.
+
+**Also changed:** demo-mode mock feeds (VIX, P/E, breadth) now arrive
+intermittently (nominal cadence × jitter U[1,3], wall clock) instead of every
+tick. Before this, demo indicators were permanently fresh, freshness weighting
+was inert, and the FW−EW divergence read 0.00 forever — the dashboard would
+have showcased nothing. Verified live: divergence and freshness decay are now
+observable in the running demo.

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Unified Signal Convergence Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header>
+    <div class="title-block">
+      <h1>Unified Signal Convergence</h1>
+      <div class="subtitle">Strategy-pattern aggregation of heterogeneous market signals — live view of the C# engine</div>
+    </div>
+    <div class="session-block">
+      <div class="session-item"><span class="lbl">mode</span><span id="mode">—</span></div>
+      <div class="session-item"><span class="lbl">symbol</span><span id="symbol">—</span></div>
+      <div class="session-item"><span class="lbl">regime</span><span id="regime">—</span></div>
+      <div class="session-item"><span class="lbl">price</span><span id="price">—</span></div>
+      <div class="session-item conn"><span class="dot" id="conn-dot"></span><span id="conn-text">connecting…</span></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="consensus-panel">
+      <div class="consensus-card primary">
+        <div class="card-label">Consensus — freshness-weighted</div>
+        <div class="big-score" id="fw-score">—</div>
+        <div class="score-label" id="fw-label">waiting for data</div>
+        <div class="score-bar"><div class="score-bar-fill" id="fw-bar"></div></div>
+      </div>
+      <div class="consensus-card">
+        <div class="card-label">Equal-weighted baseline</div>
+        <div class="big-score secondary" id="ew-score">—</div>
+        <div class="score-label">freshness forced to 1.0</div>
+        <div class="score-bar"><div class="score-bar-fill ew" id="ew-bar"></div></div>
+      </div>
+      <div class="consensus-card">
+        <div class="card-label">FW − EW divergence</div>
+        <div class="big-score delta" id="delta-score">—</div>
+        <div class="score-label">weighting configurations diverge when data goes stale (H3)</div>
+      </div>
+    </section>
+
+    <section class="indicators-panel">
+      <div class="panel-header">
+        <h2>Indicator strategies</h2>
+        <div class="panel-note">seven heterogeneous inputs · raw native units → normalized 0–100 (H1) · freshness decays past cadence</div>
+      </div>
+      <table id="indicator-table">
+        <thead>
+          <tr>
+            <th class="col-name">indicator</th>
+            <th class="col-raw">raw value</th>
+            <th class="col-norm">normalized contribution (0–100)</th>
+            <th class="col-fresh">freshness</th>
+            <th class="col-weight">weight</th>
+          </tr>
+        </thead>
+        <tbody><!-- rows created by app.js on first frame --></tbody>
+      </table>
+    </section>
+
+    <section class="chart-panel">
+      <div class="panel-header">
+        <h2>Consensus history</h2>
+        <div class="legend">
+          <span class="legend-item"><span class="swatch fw"></span>freshness-weighted (proposed)</span>
+          <span class="legend-item"><span class="swatch ew"></span>equal-weighted (baseline)</span>
+        </div>
+      </div>
+      <canvas id="chart" height="220"></canvas>
+    </section>
+  </main>
+
+  <footer>
+    All values computed by the C# SignalAggregator and pushed over a WebSocket —
+    the browser renders, it does not compute.
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
