@@ -1,0 +1,93 @@
+{
+  "input_files": [
+    "run_seed42.csv",
+    "run_seed43.csv",
+    "run_seed44.csv",
+    "run_seed45.csv",
+    "run_seed46.csv"
+  ],
+  "total_runs": 5,
+  "total_ticks": 15000,
+  "H1": {
+    "hypothesis": "H1 \u2014 Normalization Effectiveness",
+    "threshold": 3.0,
+    "runs": 5,
+    "per_indicator_stddev_median": {
+      "adv": 45.52571109079478,
+      "bb": 27.575606399472605,
+      "macd": 35.9604574360338,
+      "mom": 27.86549345627233,
+      "pe": 36.63910672192296,
+      "rsi": 29.25923307881312,
+      "vix": 31.267524818224874
+    },
+    "max_stddev": 45.52571109079478,
+    "min_stddev": 27.575606399472605,
+    "max_to_min_ratio": 1.6509414310346944,
+    "supported": true,
+    "conclusive": true,
+    "verdict": "H1 SUPPORTED \u2014 max/min ratio 1.65 (below threshold 3.0)"
+  },
+  "H2": {
+    "hypothesis": "H2 \u2014 Architectural Extensibility",
+    "indicators_in_evaluation": [
+      "adv",
+      "bb",
+      "macd",
+      "mom",
+      "pe",
+      "rsi",
+      "vix"
+    ],
+    "novel_indicators_detected": [],
+    "supported_by_data": false,
+    "verdict": "H2 evidence requires version-control diff of SignalAggregator.cs before and after adding a new indicator. The pipeline can confirm the evaluation data includes 0 novel indicator(s) beyond the original seven, which is necessary but not sufficient evidence \u2014 the diff inspection itself is documented in the thesis evaluation chapter, Section 4.3."
+  },
+  "H3": {
+    "hypothesis": "H3 \u2014 Composition Stability",
+    "threshold": 1.05,
+    "runs": 5,
+    "per_run": [
+      {
+        "run": "run_seed42.csv",
+        "fw_stddev": 18.963967285487698,
+        "ew_stddev": 17.8074708661059,
+        "ratio": 0.9390161139822881
+      },
+      {
+        "run": "run_seed43.csv",
+        "fw_stddev": 19.624745656911408,
+        "ew_stddev": 18.262437597072008,
+        "ratio": 0.9305821291314609
+      },
+      {
+        "run": "run_seed44.csv",
+        "fw_stddev": 19.744723794600173,
+        "ew_stddev": 18.825832425105926,
+        "ratio": 0.9534614219447554
+      },
+      {
+        "run": "run_seed45.csv",
+        "fw_stddev": 19.112752954903783,
+        "ew_stddev": 18.243953019025017,
+        "ratio": 0.954543443431269
+      },
+      {
+        "run": "run_seed46.csv",
+        "fw_stddev": 19.95215408257333,
+        "ew_stddev": 19.12536878767833,
+        "ratio": 0.9585616023476315
+      }
+    ],
+    "median_freshness_weighted_stddev": 19.624745656911408,
+    "median_equal_weighted_stddev": 18.262437597072008,
+    "median_stddev_ratio_ew_over_fw": 0.9534614219447554,
+    "ratio_range_across_runs": [
+      0.9305821291314609,
+      0.9585616023476315
+    ],
+    "supported": false,
+    "conclusive": true,
+    "verdict": "H3 NOT SUPPORTED \u2014 median EW/FW consensus stddev ratio 0.953 across 5 runs (range: 0.931\u20130.959; threshold for meaningful improvement: 1.05)"
+  }
+}

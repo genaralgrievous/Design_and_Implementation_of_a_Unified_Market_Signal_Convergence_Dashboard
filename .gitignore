@@ -1,0 +1,15 @@
+# .NET build artifacts
+bin/
+obj/
+
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Office temp/lock files
+~$*
+
+# OS
+Thumbs.db
+.DS_Store

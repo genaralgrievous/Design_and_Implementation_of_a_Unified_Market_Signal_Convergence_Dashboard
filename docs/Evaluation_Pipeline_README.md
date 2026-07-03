@@ -71,7 +71,7 @@ running the analysis (not after, to avoid p-hacking):
 | Constant | Default | Meaning |
 |---|---|---|
 | `H1_RATIO_THRESHOLD` | 3.0 | max/min ratio of per-indicator stddev for H1 support |
-| `H3_MEANINGFUL_IMPROVEMENT` | 1.05 | min variance ratio (EW/FW) for H3 support |
+| `H3_MEANINGFUL_IMPROVEMENT` | 1.05 | min consensus stddev ratio (EW/FW) for H3 support |
 
 If you change a threshold, document the change *and the reason* in the
 thesis evaluation chapter. Examiners notice when thresholds are tuned
@@ -88,7 +88,7 @@ is wildly different, the pipeline reports the max/min ratio honestly, but
 the thesis needs to discuss *why* that indicator is an outlier and what it
 means for the normalization claim. The pipeline cannot do this.
 
-**Borderline H3 results.** If the variance ratio is close to the threshold
+**Borderline H3 results.** If the stddev ratio is close to the threshold
 (1.03–1.08 range), the pipeline reports "not supported" by the threshold
 but the thesis must discuss whether this is a genuine null result or
 whether more data would clarify the picture.

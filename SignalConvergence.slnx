@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SignalConvergence/SignalConvergence.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SignalConvergence.Tests/SignalConvergence.Tests.csproj" />
+  </Folder>
+</Solution>

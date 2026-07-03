@@ -40,10 +40,16 @@ import numpy as np
 H1_RATIO_THRESHOLD = 3.0
 
 # H3 threshold: ratio of equal-weighted to freshness-weighted consensus stddev.
-# A ratio above 1.0 means freshness weighting produces lower variance.
+# A ratio above 1.0 means freshness weighting produces a lower stddev.
 # 1.05 is the minimum we consider "meaningfully more stable" — anything smaller
-# is within run-to-run noise.
+# is within run-to-run noise. NOTE: this is a ratio of standard deviations,
+# not variances (the equivalent variance-ratio threshold would be 1.1025).
 H3_MEANINGFUL_IMPROVEMENT = 1.05
+
+# The pre-committed protocol requires at least this many independent seeds
+# before an H3 verdict may be declared. Fewer runs -> INCONCLUSIVE, never
+# SUPPORTED/NOT SUPPORTED.
+MIN_RUNS = 5
 
 # Plot styling — matches the navy-and-gold thesis aesthetic
 COLOR_FRESHNESS_WEIGHTED = "#185FA5"
@@ -93,6 +99,54 @@ def discover_indicators(df: pd.DataFrame) -> list[str]:
     )
 
 
+def load_run_meta(csv_path: Path) -> dict:
+    """Parse the trailing '# key=value' comment block the C# logger appends."""
+    meta = {}
+    with open(csv_path, "r", encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#") and "=" in line:
+                key, value = line[1:].split("=", 1)
+                meta[key.strip()] = value.strip()
+    return meta
+
+
+def validate_runs(runs: list[pd.DataFrame], csv_files: list[Path]):
+    """
+    Enforce the pre-committed experimental protocol before any statistics
+    are computed. A contaminated runs directory (duplicate seeds, leftover
+    smoke-test runs, mixed indicator sets) must fail loudly, not silently
+    shift the medians.
+    """
+    errors = []
+
+    run_ids = [load_run_meta(f).get("run_id", f.name) for f in csv_files]
+    if len(set(run_ids)) != len(run_ids):
+        errors.append(f"duplicate run_id among input CSVs: {run_ids}")
+
+    tick_counts = {len(r) for r in runs}
+    if len(tick_counts) > 1:
+        errors.append(
+            f"inconsistent tick counts across runs: {sorted(tick_counts)} "
+            "— remove smoke-test or partial runs from the input directory")
+
+    indicator_sets = {tuple(discover_indicators(r)) for r in runs}
+    if len(indicator_sets) > 1:
+        errors.append(
+            f"runs contain different indicator sets: {indicator_sets} "
+            "— do not mix pre- and post-H2 experiment data in one analysis")
+
+    if errors:
+        for e in errors:
+            print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    if len(runs) < MIN_RUNS:
+        print(
+            f"WARNING: only {len(runs)} run(s) supplied; the pre-committed "
+            f"protocol requires >= {MIN_RUNS} seeds. Hypothesis verdicts "
+            "will be reported as INCONCLUSIVE.", file=sys.stderr)
+
+
 # ============================================================================
 # H1 — Normalization effectiveness
 # ============================================================================
@@ -111,7 +165,7 @@ def analyze_h1(runs: list[pd.DataFrame]) -> dict:
 
     # Aggregate across runs: median stddev per indicator
     aggregated = {
-        ind: median(d[ind] for d in per_run_stddevs)
+        ind: float(median(d[ind] for d in per_run_stddevs))
         for ind in indicators
     }
 
@@ -119,20 +173,32 @@ def analyze_h1(runs: list[pd.DataFrame]) -> dict:
     min_stddev = min(aggregated.values())
     ratio = max_stddev / min_stddev if min_stddev > 0 else float("inf")
 
-    return {
-        "hypothesis": "H1 — Normalization Effectiveness",
-        "threshold": H1_RATIO_THRESHOLD,
-        "per_indicator_stddev_median": aggregated,
-        "max_stddev": max_stddev,
-        "min_stddev": min_stddev,
-        "max_to_min_ratio": ratio,
-        "supported": ratio < H1_RATIO_THRESHOLD,
-        "verdict": (
+    n = len(runs)
+    conclusive = n >= MIN_RUNS
+    if not conclusive:
+        verdict = (
+            f"H1 INCONCLUSIVE — only {n} run(s); the pre-committed protocol "
+            f"requires >= {MIN_RUNS} seeds"
+        )
+    else:
+        verdict = (
             f"H1 {'SUPPORTED' if ratio < H1_RATIO_THRESHOLD else 'NOT SUPPORTED'} — "
             f"max/min ratio {ratio:.2f} "
             f"({'below' if ratio < H1_RATIO_THRESHOLD else 'above'} "
             f"threshold {H1_RATIO_THRESHOLD})"
-        ),
+        )
+
+    return {
+        "hypothesis": "H1 — Normalization Effectiveness",
+        "threshold": H1_RATIO_THRESHOLD,
+        "runs": n,
+        "per_indicator_stddev_median": aggregated,
+        "max_stddev": float(max_stddev),
+        "min_stddev": float(min_stddev),
+        "max_to_min_ratio": float(ratio),
+        "supported": bool(conclusive and ratio < H1_RATIO_THRESHOLD),
+        "conclusive": conclusive,
+        "verdict": verdict,
     }
 
 
@@ -146,7 +212,7 @@ def plot_h1(runs: list[pd.DataFrame], output_path: Path):
     fig, ax = plt.subplots(figsize=(7, 4))
     bp = ax.boxplot(
         data,
-        labels=indicators,
+        tick_labels=indicators,
         patch_artist=True,
         widths=0.6,
         medianprops={"color": COLOR_TEXT, "linewidth": 1.2},
@@ -212,8 +278,8 @@ def analyze_h3(runs: list[pd.DataFrame]) -> dict:
     """
     per_run_stddevs = []
     for df in runs:
-        fw_std = df["consensus_freshness_weighted"].std()
-        ew_std = df["consensus_equal_weighted"].std()
+        fw_std = float(df["consensus_freshness_weighted"].std())
+        ew_std = float(df["consensus_equal_weighted"].std())
         per_run_stddevs.append({
             "run": df["_source"].iloc[0],
             "fw_stddev": fw_std,
@@ -221,29 +287,41 @@ def analyze_h3(runs: list[pd.DataFrame]) -> dict:
             "ratio": ew_std / fw_std if fw_std > 0 else float("inf"),
         })
 
-    median_fw = median(r["fw_stddev"] for r in per_run_stddevs)
-    median_ew = median(r["ew_stddev"] for r in per_run_stddevs)
-    median_ratio = median(r["ratio"] for r in per_run_stddevs)
+    median_fw = float(median(r["fw_stddev"] for r in per_run_stddevs))
+    median_ew = float(median(r["ew_stddev"] for r in per_run_stddevs))
+    median_ratio = float(median(r["ratio"] for r in per_run_stddevs))
     range_ratio = (
-        min(r["ratio"] for r in per_run_stddevs),
-        max(r["ratio"] for r in per_run_stddevs),
+        float(min(r["ratio"] for r in per_run_stddevs)),
+        float(max(r["ratio"] for r in per_run_stddevs)),
     )
+
+    n = len(per_run_stddevs)
+    conclusive = n >= MIN_RUNS
+    if not conclusive:
+        verdict = (
+            f"H3 INCONCLUSIVE — only {n} run(s); the pre-committed protocol "
+            f"requires >= {MIN_RUNS} seeds before a verdict may be declared"
+        )
+    else:
+        verdict = (
+            f"H3 {'SUPPORTED' if median_ratio > H3_MEANINGFUL_IMPROVEMENT else 'NOT SUPPORTED'} — "
+            f"median EW/FW consensus stddev ratio {median_ratio:.3f} across {n} runs "
+            f"(range: {range_ratio[0]:.3f}–{range_ratio[1]:.3f}; "
+            f"threshold for meaningful improvement: {H3_MEANINGFUL_IMPROVEMENT})"
+        )
 
     return {
         "hypothesis": "H3 — Composition Stability",
         "threshold": H3_MEANINGFUL_IMPROVEMENT,
+        "runs": n,
         "per_run": per_run_stddevs,
         "median_freshness_weighted_stddev": median_fw,
         "median_equal_weighted_stddev": median_ew,
-        "median_ratio_ew_over_fw": median_ratio,
+        "median_stddev_ratio_ew_over_fw": median_ratio,
         "ratio_range_across_runs": range_ratio,
-        "supported": median_ratio > H3_MEANINGFUL_IMPROVEMENT,
-        "verdict": (
-            f"H3 {'SUPPORTED' if median_ratio > H3_MEANINGFUL_IMPROVEMENT else 'NOT SUPPORTED'} — "
-            f"median EW/FW variance ratio {median_ratio:.3f} across {len(per_run_stddevs)} runs "
-            f"(range: {range_ratio[0]:.3f}–{range_ratio[1]:.3f}; "
-            f"threshold for meaningful improvement: {H3_MEANINGFUL_IMPROVEMENT})"
-        ),
+        "supported": bool(conclusive and median_ratio > H3_MEANINGFUL_IMPROVEMENT),
+        "conclusive": conclusive,
+        "verdict": verdict,
     }
 
 
@@ -309,7 +387,7 @@ def plot_h3_variance_comparison(h3_result: dict, output_path: Path):
 
     ax.set_xlabel("Experimental run")
     ax.set_ylabel("Consensus standard deviation")
-    ax.set_title("H3 — Consensus variance per run, by weighting configuration")
+    ax.set_title("H3 — Consensus standard deviation per run, by weighting configuration")
     ax.set_xticks(x)
     ax.set_xticklabels(runs)
     ax.grid(True, axis="y", linewidth=0.4)
@@ -350,6 +428,7 @@ def main():
 
     print(f"Loading {len(csv_files)} experimental run(s)...")
     runs = [load_run(f) for f in csv_files]
+    validate_runs(runs, csv_files)
     print(f"  Total ticks across all runs: {sum(len(r) for r in runs):,}")
     print(f"  Indicators detected: {discover_indicators(runs[0])}")
     print()
@@ -413,9 +492,14 @@ def main():
     print("=" * 70)
     print("Final hypothesis status")
     print("=" * 70)
-    print(f"  H1 (normalization):  {'SUPPORTED' if h1['supported'] else 'NOT SUPPORTED'}")
+    def status(result: dict) -> str:
+        if not result["conclusive"]:
+            return "INCONCLUSIVE (fewer than MIN_RUNS seeds)"
+        return "SUPPORTED" if result["supported"] else "NOT SUPPORTED"
+
+    print(f"  H1 (normalization):  {status(h1)}")
     print(f"  H2 (extensibility):  Requires diff inspection (see thesis Section 4.3)")
-    print(f"  H3 (stability):      {'SUPPORTED' if h3['supported'] else 'NOT SUPPORTED'}")
+    print(f"  H3 (stability):      {status(h3)}")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 > Bachelor's thesis project investigating whether the Strategy design pattern, combined with dimensional normalisation and freshness-aware weighting, can compose market indicators from heterogeneous unit spaces into an aggregation architecture that is measurably **stable**, **extensible**, and **testable**.
 
-[![Language](https://img.shields.io/badge/language-C%23%20.NET%208-512BD4)](https://dotnet.microsoft.com/)
+[![Language](https://img.shields.io/badge/language-C%23%20.NET%2010-512BD4)](https://dotnet.microsoft.com/)
 [![Analysis](https://img.shields.io/badge/analysis-Python%203.10%2B-3776AB)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-Academic-blue)](#license)
 [![Status](https://img.shields.io/badge/status-WIP%20%C2%B7%20pre--evaluation-orange)](#project-status)
@@ -23,7 +23,7 @@ The research question decomposes into three sub-claims, each independently testa
 |---|---|---|
 | **H1** · Normalisation effectiveness | Rolling Min-Max scaling produces contribution magnitudes of comparable scale across indicators with incompatible native units. | Max/min ratio of per-indicator stddev < **3.0** |
 | **H2** · Architectural extensibility | The Strategy Pattern satisfies the Open-Closed Principle as a verifiable property. | Empty git diff on `SignalAggregator.cs` after adding a novel indicator |
-| **H3** · Composition stability | Freshness-weighted composition produces lower consensus variance than equal-weight averaging under asynchronous cadences. | Median variance ratio (EW/FW) > **1.05** across ≥ 5 seeds |
+| **H3** · Composition stability | Freshness-weighted composition produces lower consensus variability than equal-weight averaging under asynchronous cadences. | Median consensus **stddev** ratio (EW/FW) > **1.05** across ≥ 5 seeds |
 
 Thresholds were committed in writing before any experiment was run. The thesis reports whichever outcome the evidence produces, including falsified hypotheses.
 
@@ -59,7 +59,7 @@ Thresholds were committed in writing before any experiment was run. The thesis r
 
 The `IIndicator` interface carries four metadata properties — `Name`, `IsInverse`, `Cadence`, `LastUpdate` — each of which exists to address one of the three heterogeneity dimensions. The aggregator depends only on the interface, never on concrete classes. This is the Open-Closed Principle made structural.
 
-See `docs/thesis/Chapter3_Architecture.md` for the full architectural derivation and `docs/diagrams/` for UML class, sequence, and hypothesis-flow diagrams.
+See `docs/Project_Introduction_Report v2.0.html` for the full architectural derivation with embedded UML class, sequence, and hypothesis-flow diagrams.
 
 ---
 
@@ -94,26 +94,30 @@ consensus = Σ(contribution_i × weight_i × freshness_i) / Σ(weight_i × fresh
 ```
 .
 ├── README.md                              ← you are here
+├── SignalConvergence.slnx                 ← solution (app + tests)
+├── decisions_log.md                       ← running record of design decisions
 ├── src/
 │   └── SignalConvergence/
-│       ├── SignalConvergence.cs           ← IIndicator + concrete indicators + aggregator
+│       ├── SignalConvergence.cs           ← IIndicator + 7 indicators + aggregator + virtual clock
 │       ├── DataAcquisition.cs             ← IDataSource + Binance/AlphaVantage adapters
-│       ├── EvaluationLogger.cs            ← CSV logger for empirical data capture
-│       └── Program.cs                     ← runnable entry point (live / simulated modes)
+│       ├── EvaluationLogger.cs            ← CSV logger + summary statistics
+│       ├── EvaluationRunner.cs            ← experimental apparatus (synthetic data spec)
+│       └── Program.cs                     ← entry point (live / simulated / evaluate modes)
 ├── tests/
-│   └── SignalConvergence.Tests.cs         ← 12 unit tests, including H2 proof
+│   └── SignalConvergence.Tests/           ← xUnit test project (33 tests, including H2 proof)
 ├── analysis/
-│   └── analyze_evaluation.py              ← Python pipeline: CSVs → figures + JSON summary
+│   ├── analyze_evaluation.py              ← Python pipeline: CSVs → figures + JSON summary
+│   └── requirements.txt                   ← pinned analysis dependencies
+├── runs/                                  ← experimental CSV data (one file per seed)
+├── figures/                               ← generated figures + evaluation_summary.json
 ├── docs/
-│   ├── thesis/
-│   │   ├── Chapter3_Architecture.md       ← architecture chapter draft
-│   │   └── Thesis_Academic_Skeleton.md    ← research question, hypotheses, evaluation outline
-│   ├── diagrams/                          ← UML class, sequence, hypothesis-flow SVGs
-│   ├── Project_Introduction_Report.html   ← supervisor-facing report (open in browser)
+│   ├── Project_Introduction_Report v2.0.html  ← supervisor-facing report (open in browser)
 │   ├── Project_Continuation_Plan.md       ← phase-by-phase roadmap to defence
-│   └── Evaluation_Pipeline_README.md      ← end-to-end evaluation workflow
+│   ├── Evaluation_Pipeline_README.md      ← end-to-end evaluation workflow
+│   └── Supervisor_Email_Draft.md          ← Phase A email draft
 └── forms/
-    └── Application_thesis_FINAL.docx      ← official approval application
+    ├── Application_thesis.docx            ← official approval application
+    └── Application_for_thesis_approval_FILLED.docx
 ```
 
 ---
@@ -122,7 +126,7 @@ consensus = Σ(contribution_i × weight_i × freshness_i) / Σ(weight_i × fresh
 
 ### Prerequisites
 
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) for the implementation and tests
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet) for the implementation and tests
 - [Python 3.10+](https://www.python.org/downloads/) for the evaluation analysis pipeline
 
 ### Run the simulation (no network required)
@@ -145,11 +149,10 @@ Connects to the Binance WebSocket for real BTC/USDT ticks and runs the same aggr
 ### Run the test suite
 
 ```bash
-cd tests
 dotnet test
 ```
 
-Twelve tests covering indicator math, the rolling normaliser, the freshness function, and the aggregator's compositional behaviour. The `New_Indicator_Type_Plugs_In_Without_Changes` test is the executable proof of H2.
+Thirty-three tests covering indicator math, the rolling normaliser, the freshness function, the aggregator's compositional behaviour, the paired-comparison decomposition, and the determinism of the evaluation harness. The `New_Indicator_Type_Plugs_In_Without_Changes` test is the executable proof of H2.
 
 ### Run the evaluation pipeline
 
@@ -161,8 +164,7 @@ dotnet run -- --evaluate --ticks 3000 --seed 42 --output ../../runs/run_seed42.c
 
 # Step 2: analyse the data
 cd ../../analysis
-python3 -m venv venv && source venv/bin/activate
-pip install pandas matplotlib numpy
+pip install -r requirements.txt
 python analyze_evaluation.py ../runs --output ../figures
 ```
 
@@ -172,7 +174,7 @@ This produces three figures (`h1_normalization_distributions.png`, `h3_consensus
 
 ## Visual preview
 
-The introduction report at `docs/Project_Introduction_Report.html` is a self-contained HTML document with five embedded visual artefacts:
+The introduction report at `docs/Project_Introduction_Report v2.0.html` is a self-contained HTML document with five embedded visual artefacts:
 
 - **Figure 01** — architecture overview (three-tier data flow)
 - **Figure 02** — UML class diagram (interface contract and strategy realisations)
@@ -191,8 +193,8 @@ Tracked phase-by-phase in `docs/Project_Continuation_Plan.md`. Current state:
 - ✅ **Phase 01** — Core architecture & engine (interface, normaliser, aggregator)
 - ✅ **Phase 02** — Automated test suite (12 tests, including H2 proof)
 - ✅ **Phase 03** — Data acquisition layer (REST + WebSocket adapters)
-- ✅ **Phase 04** — Experimental apparatus (logger + Python analysis pipeline)
-- 🟡 **Phase 05** — Hypothesis evaluation runs (in progress)
+- ✅ **Phase 04** — Experimental apparatus (evaluation harness + logger + Python analysis pipeline)
+- 🟡 **Phase 05** — Hypothesis evaluation runs (H1/H3 data collected: 5 seeds × 3000 ticks, see `runs/` and `figures/evaluation_summary.json`; H2 add-indicator exercise pending — must happen after the apparatus is committed)
 - ⬜ **Phase 06** — Remaining thesis chapters (introduction, related work, evaluation, conclusion)
 - ⬜ **Phase 07** — Defence preparation
 
@@ -226,4 +228,4 @@ This is an academic project. Source code is provided for thesis demonstration an
 
 ## Acknowledgements
 
-The implementation uses [Skender.Stock.Indicators](https://github.com/DaveSkender/Stock.Indicators.NET) for the underlying indicator mathematics. The architectural contribution of this thesis is the normalisation, freshness-weighting, and aggregation layer built on top of those primitives.
+All indicator mathematics (RSI, MACD, Bollinger %B, momentum) are implemented from their standard published definitions (Wilder 1978; Appel; Bollinger) with no external indicator library — the implementations are deliberately minimal because the architectural contribution of this thesis is the normalisation, freshness-weighting, and aggregation layer, not the indicator math itself.

@@ -3,15 +3,31 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Threading;
 
 namespace SignalConvergence.Evaluation
 {
     /// <summary>
+    /// One captured aggregation cycle. The indicator dictionary is keyed by
+    /// short CSV-safe keys (rsi, macd, bb, mom, vix, pe, adv) rather than
+    /// display names so the column headers match what the Python analysis
+    /// pipeline expects.
+    /// </summary>
+    public record TickRecord(
+        long Tick,
+        DateTime Timestamp,
+        double Price,
+        string Regime,
+        IReadOnlyDictionary<string, IndicatorMeasurement> Indicators,
+        double ConsensusFreshnessWeighted,
+        double ConsensusEqualWeighted);
+
+    public record IndicatorMeasurement(double Raw, double Normalized, double Freshness);
+
+    /// <summary>
     /// Captures per-tick measurements during an aggregator run for offline
-    /// statistical analysis. Designed to produce the empirical data that
-    /// supports or falsifies hypotheses H1 (normalization effectiveness)
-    /// and H3 (composition stability) in the thesis evaluation chapter.
+    /// statistical analysis. Produces the empirical data that supports or
+    /// falsifies hypotheses H1 (normalization effectiveness) and H3
+    /// (composition stability) in the thesis evaluation chapter.
     ///
     /// Logging is intentionally synchronous and writes only on Dispose to
     /// keep the runtime overhead negligible during the experimental run.
@@ -40,15 +56,12 @@ namespace SignalConvergence.Evaluation
         {
             _records.Add(new TickRecord(
                 tickIndex, timestamp, price, regime,
-                indicators.ToDictionary(kv => kv.Key, kv => kv.Value),
+                indicators,
                 consensusFreshnessWeighted,
                 consensusEqualWeighted));
         }
 
-        public EvaluationSummary ComputeSummary()
-        {
-            return EvaluationSummary.From(_records);
-        }
+        public EvaluationSummary ComputeSummary() => EvaluationSummary.From(_records);
 
         /// <summary>
         /// Writes the captured data as a CSV file suitable for statistical
@@ -97,34 +110,29 @@ namespace SignalConvergence.Evaluation
                 writer.WriteLine(string.Join(",", row));
             }
 
-            // Append summary as a comment block for quick inspection
+            // Append summary as a comment block for quick inspection.
+            // Invariant culture throughout — string interpolation would
+            // otherwise use the OS locale (e.g. decimal commas on tr-TR).
             var summary = ComputeSummary();
+            var inv = FormattableString.Invariant;
             writer.WriteLine();
-            writer.WriteLine($"# run_id={_runId}");
-            writer.WriteLine($"# started_at={_startedAt:O}");
-            writer.WriteLine($"# tick_count={_records.Count}");
-            writer.WriteLine($"# duration_seconds={(DateTime.UtcNow - _startedAt).TotalSeconds:F1}");
-            writer.WriteLine($"# consensus_fw_stddev={summary.ConsensusFreshnessWeightedStdDev:F4}");
-            writer.WriteLine($"# consensus_ew_stddev={summary.ConsensusEqualWeightedStdDev:F4}");
-            writer.WriteLine($"# h3_variance_ratio={summary.H3VarianceRatio:F4}");
+            writer.WriteLine(inv($"# run_id={_runId}"));
+            writer.WriteLine(inv($"# started_at={_startedAt:O}"));
+            writer.WriteLine(inv($"# tick_count={_records.Count}"));
+            writer.WriteLine(inv($"# duration_seconds={(DateTime.UtcNow - _startedAt).TotalSeconds:F1}"));
+            writer.WriteLine(inv($"# consensus_fw_stddev={summary.ConsensusFreshnessWeightedStdDev:F4}"));
+            writer.WriteLine(inv($"# consensus_ew_stddev={summary.ConsensusEqualWeightedStdDev:F4}"));
+            writer.WriteLine(inv($"# h1_max_min_stddev_ratio={summary.H1MaxToMinStdDevRatio:F4}"));
+            writer.WriteLine(inv($"# h3_stddev_ratio={summary.H3StdDevRatio:F4}"));
         }
-
-        private record TickRecord(
-            long Tick,
-            DateTime Timestamp,
-            double Price,
-            string Regime,
-            Dictionary<string, IndicatorMeasurement> Indicators,
-            double ConsensusFreshnessWeighted,
-            double ConsensusEqualWeighted);
     }
-
-    public record IndicatorMeasurement(double Raw, double Normalized, double Freshness);
 
     /// <summary>
     /// Statistical summary of an evaluation run. The properties exposed here
     /// correspond directly to the metrics defined in the thesis evaluation
-    /// chapter for testing H1 and H3.
+    /// chapter for testing H1 and H3. Standard deviations are sample stddev
+    /// (N−1 denominator) to match the pandas default used by the Python
+    /// analysis pipeline.
     /// </summary>
     public class EvaluationSummary
     {
@@ -137,26 +145,23 @@ namespace SignalConvergence.Evaluation
         // H3 — composition stability
         public double ConsensusFreshnessWeightedStdDev { get; init; }
         public double ConsensusEqualWeightedStdDev { get; init; }
-        public double H3VarianceRatio { get; init; }
-            // > 1.0 means freshness-weighted is MORE stable than equal-weighted
 
-        internal static EvaluationSummary From(IReadOnlyList<dynamic> records)
+        /// <summary>EW stddev / FW stddev — a ratio of standard deviations,
+        /// NOT of variances (the equivalent variance ratio is this squared).
+        /// > 1.0 means freshness-weighted is MORE stable than equal-weighted.</summary>
+        public double H3StdDevRatio { get; init; }
+
+        internal static EvaluationSummary From(IReadOnlyList<TickRecord> records)
         {
             if (records.Count == 0) return new EvaluationSummary();
 
-            var fwScores = records.Select(r => (double)r.ConsensusFreshnessWeighted).ToList();
-            var ewScores = records.Select(r => (double)r.ConsensusEqualWeighted).ToList();
-            var fwStdDev = StdDev(fwScores);
-            var ewStdDev = StdDev(ewScores);
+            var fwStdDev = StdDev(records.Select(r => r.ConsensusFreshnessWeighted).ToList());
+            var ewStdDev = StdDev(records.Select(r => r.ConsensusEqualWeighted).ToList());
 
-            var indicatorNames = ((Dictionary<string, IndicatorMeasurement>)records[0].Indicators)
-                .Keys.OrderBy(n => n).ToList();
-
+            var indicatorNames = records[0].Indicators.Keys.OrderBy(n => n).ToList();
             var perIndicatorStdDevs = indicatorNames.ToDictionary(
                 name => name,
-                name => StdDev(records.Select(r =>
-                    (double)((Dictionary<string, IndicatorMeasurement>)r.Indicators)[name].Normalized)
-                    .ToList()));
+                name => StdDev(records.Select(r => r.Indicators[name].Normalized).ToList()));
 
             var maxStd = perIndicatorStdDevs.Values.Max();
             var minStd = perIndicatorStdDevs.Values.Min();
@@ -169,7 +174,7 @@ namespace SignalConvergence.Evaluation
                 H1MaxToMinStdDevRatio = ratio,
                 ConsensusFreshnessWeightedStdDev = fwStdDev,
                 ConsensusEqualWeightedStdDev = ewStdDev,
-                H3VarianceRatio = fwStdDev > 0 ? ewStdDev / fwStdDev : double.PositiveInfinity
+                H3StdDevRatio = fwStdDev > 0 ? ewStdDev / fwStdDev : double.PositiveInfinity
             };
         }
 
@@ -177,58 +182,8 @@ namespace SignalConvergence.Evaluation
         {
             if (values.Count < 2) return 0;
             var mean = values.Average();
-            var variance = values.Sum(v => (v - mean) * (v - mean)) / values.Count;
+            var variance = values.Sum(v => (v - mean) * (v - mean)) / (values.Count - 1);
             return Math.Sqrt(variance);
-        }
-    }
-
-    /// <summary>
-    /// Drives a paired-comparison experiment: runs the aggregator over
-    /// identical synthetic input in two configurations (freshness-weighted
-    /// and equal-weighted) and logs both consensus series for offline analysis.
-    /// This is the experimental apparatus for H3.
-    /// </summary>
-    public class PairedComparisonExperiment
-    {
-        private readonly SignalAggregator _freshnessWeighted;
-        private readonly SignalAggregator _equalWeighted;
-        private readonly Func<long, (double price, string regime)> _tickGenerator;
-        private readonly long _tickCount;
-
-        public PairedComparisonExperiment(
-            SignalAggregator freshnessWeighted,
-            SignalAggregator equalWeighted,
-            Func<long, (double, string)> tickGenerator,
-            long tickCount)
-        {
-            _freshnessWeighted = freshnessWeighted;
-            _equalWeighted = equalWeighted;
-            _tickGenerator = tickGenerator;
-            _tickCount = tickCount;
-        }
-
-        public void Run(EvaluationLogger logger)
-        {
-            var prices = new List<double>();
-            for (long t = 0; t < _tickCount; t++)
-            {
-                var (price, regime) = _tickGenerator(t);
-                prices.Add(price);
-                if (prices.Count > 200) prices.RemoveAt(0);
-                if (prices.Count < 30) continue;
-
-                var fwScore = _freshnessWeighted.Consensus(prices);
-                var ewScore = _equalWeighted.Consensus(prices);
-
-                // Indicator measurements come from the freshness-weighted
-                // aggregator since both have identical raw inputs.
-                var report = _freshnessWeighted.StalenessReport()
-                    .ToDictionary(
-                        r => r.Name,
-                        r => new IndicatorMeasurement(0, 0, r.Freshness));
-
-                logger.Record(t, DateTime.UtcNow, price, regime, report, fwScore, ewScore);
-            }
         }
     }
 }

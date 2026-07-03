@@ -1,0 +1,188 @@
+# Decisions Log
+
+Running record of every meaningful design choice, per the continuation plan:
+what was chosen, what alternatives were considered, why. Newest entries last.
+
+---
+
+## 2026-07-02 — Repository consolidation
+
+**Chose:** Moved all source code into this git repository under the layout the
+README documents (`src/SignalConvergence/`, `tests/`, `analysis/`, `docs/`,
+`forms/`). Previous working copy lived outside git in `C:\Downloads\Thesis_Project`.
+
+**Alternatives:** Keep code and documents in separate locations; create a second repo.
+
+**Why:** H2's evidence *is* a git diff of the aggregator — the code must be
+version-controlled for the central extensibility experiment to be possible at
+all. One repo also gives the examiner a single reproducible artifact.
+
+## 2026-07-02 — Virtual clock (`SignalClock`) instead of wall clock
+
+**Chose:** All time-dependent code (staleness, freshness decay) reads time from
+an injectable ambient clock, defaulting to the system UTC clock. The evaluation
+harness substitutes a simulated clock advancing exactly 250 ms per tick.
+
+**Alternatives:** (a) Real-time evaluation runs — 3000 ticks × 250 ms ≈ 12.5
+minutes per run × 5 seeds, and still nondeterministic; (b) mocking framework.
+
+**Why:** Inside a tight loop, wall-clock time barely advances, so every
+indicator always appears fresh and H3 would measure nothing. The virtual clock
+makes temporal dynamics both *reproducible* and *fast*. Documented in thesis
+Section 4.1.
+
+## 2026-07-02 — Single-pass paired comparison instead of two aggregators
+
+**Chose:** `SignalAggregator.ConsensusDetailed` computes the freshness-weighted
+and the equal-weighted (freshness forced to 1.0) consensus from the *same*
+Compute/Normalize pass, and exposes the per-indicator decomposition
+(raw, normalized, freshness, weight).
+
+**Alternatives:** The original `PairedComparisonExperiment` skeleton ran two
+separate aggregator instances over the same input.
+
+**Why:** Two instances cannot share normalizer state or feed arrival timing, so
+the comparison would not be perfectly paired — and the skeleton could not
+expose per-indicator values at all (it logged zeros, which would have made the
+H1 data meaningless). Deriving both scores from one pass makes the pairing
+exact by construction. `Consensus()` now delegates to `ConsensusDetailed()`,
+preserving its original semantics (verified by the pre-existing test suite).
+
+## 2026-07-02 — Cadenced feed model with jitter and dropout
+
+**Chose:** `CadencedFeedIndicator` marks itself updated only when the feed
+delivers a *new* observation. In the evaluation, external feeds (VIX, P/E,
+breadth) deliver at nominal cadence × jitter U[1.0, 3.0], and each scheduled
+arrival has a 10% chance of being dropped.
+
+**Alternatives:** (a) Deterministic exact-cadence arrivals — but then elapsed
+time never exceeds the cadence and freshness never decays below 1.0;
+(b) modeling feed latency distributions from real market data — out of scope.
+
+**Why:** Freshness weighting only *does* anything when data actually goes
+stale. Jitter and dropout create realistic staleness episodes while remaining
+fully seeded and reproducible. The existing `VixIndicator`/`PriceEarningsIndicator`
+mark themselves fresh on every call, which is fine for the demo but would make
+H3 vacuous.
+
+## 2026-07-02 — Synthetic data specification (pre-committed)
+
+**Chose:** 250 ms/tick simulated; epoch 2026-01-01T00:00:00Z; 200 warmup ticks
+(not recorded); default 3000 recorded ticks; regime schedule = seed-independent
+cycling 500-tick blocks (trend_up +0.0012/0.004, choppy 0/0.003, volatile
+0/0.012, trend_down −0.0012/0.004, choppy, volatile); price p·(1+drift+noise)
+from Random(seed); feed RNGs derived as seed+1000/2000/3000; weights rsi 15,
+macd 20, bb 15, mom 10, vix 15, pe 10, adv 15; seeds 42–46.
+
+**Alternatives:** Historical market data (licensing + reproducibility problems,
+already ruled out in the README's threats-to-validity); random regime order.
+
+**Why:** The continuation plan requires committing the spec in writing *before*
+running experiments. A seed-independent regime schedule means every seed
+experiences identical market conditions — differences across seeds isolate
+noise sensitivity, which is exactly what "≥ 5 seeds" is meant to demonstrate.
+
+## 2026-07-02 — Sample standard deviation (N−1) in the C# summary
+
+**Chose:** `EvaluationSummary` uses sample stddev.
+
+**Alternatives:** Population stddev (N), which the original skeleton used.
+
+**Why:** pandas' `.std()` defaults to ddof=1 (sample). The C# quick-look
+numbers and the Python pipeline numbers must agree exactly or an examiner
+comparing them would find an unexplained discrepancy. Verified: both report
+identical values on the seed-42 smoke run.
+
+## 2026-07-02 — Short CSV column keys (rsi, macd, bb, mom, vix, pe, adv)
+
+**Chose:** The harness maps display names ("RSI (14)") to short keys before
+logging.
+
+**Alternatives:** Display names as column prefixes.
+
+**Why:** `analyze_evaluation.py` treats any indicator key outside
+{rsi, macd, bb, mom, adv, pe, vix} as "novel" for the H2 completeness check —
+display names would all be misclassified as novel. Short keys are also
+CSV/pandas-safe (no spaces, slashes, parentheses).
+
+## 2026-07-02 — Seven indicators completed
+
+**Chose:** Implemented `MacdIndicator` (EMA12−EMA26), `BollingerIndicator`
+(%B, 20 periods, 2σ), `MomentumIndicator` (10-tick ROC), and a breadth feed via
+`CadencedFeedIndicator`, joining RSI, VIX, and P/E.
+
+**Alternatives:** Run the evaluation with the three existing indicators.
+
+**Why:** The README, the introduction report, and Chapter 3 all claim a
+seven-indicator architecture; the evaluation must exercise the architecture the
+thesis describes. The Stochastic Oscillator is deliberately NOT implemented —
+it is reserved as the novel indicator for the H2 exercise, which must happen
+*after* this apparatus is committed so the git diff is clean evidence.
+
+## 2026-07-03 — Observed normalizer degeneracy for slow feeds (documented, not changed)
+
+**Observed:** In the H1 figure, VIX's normalized distribution is nearly
+degenerate: most mass at 50, outliers at 0/100. Cause: VIX arrivals are 60–180
+ticks apart while the rolling min-max window is 50 observations — between
+arrivals the window fills with a single constant value, `max − min ≈ 0`, and
+the normalizer returns its tie-break value of 50. Each new arrival becomes the
+window max or min, producing a momentary 100 or 0.
+
+**Chose:** Keep the pre-committed specification unchanged and discuss this
+property honestly in Chapter 4 (threats to validity / discussion).
+
+**Alternatives:** Normalize on arrival only; size the window in arrivals
+instead of ticks. Both were rejected *for this evaluation* because changing the
+apparatus after seeing results is exactly the post-hoc tuning the continuation
+plan warns against. They are listed as future work.
+
+## 2026-07-03 — Phase C results recorded (5 seeds × 3000 ticks)
+
+**Result:** H1 SUPPORTED — median max/min normalized-stddev ratio 1.65
+(threshold < 3.0; per-seed range 1.61–1.70). H3 NOT SUPPORTED — median EW/FW
+consensus stddev ratio 0.953 (threshold > 1.05; per-seed range 0.931–0.959).
+Freshness weighting consistently *increased* consensus variance by ~5%.
+
+**Mechanistic interpretation (for Chapter 4):** a stale indicator contributes a
+*frozen* value, which dampens consensus movement. Down-weighting stale
+indicators shifts weight toward the fast-moving price-derived indicators, so
+the freshness-weighted consensus tracks short-term noise more closely. Lower
+variance is therefore not a property freshness weighting should be expected to
+deliver under these conditions; its defensible benefit is *responsiveness*
+(faster reaction to regime shifts), which stddev does not measure. The thesis
+reports the negative result and discusses the metric choice — it does not
+adjust thresholds after the fact.
+
+## 2026-07-03 — Adversarial review outcomes: protocol enforcement + metric naming
+
+**Context:** A multi-agent adversarial review of the apparatus confirmed two
+defects (several other raised findings were refuted or are properties already
+documented above).
+
+**Fix 1 (major):** `analyze_evaluation.py` accepted any number of CSVs and
+would print a SUPPORTED/NOT SUPPORTED verdict even for a single run, despite
+the pre-committed "≥ 5 seeds" protocol. It also performed no input hygiene.
+Added: `MIN_RUNS = 5` gating (fewer runs → verdicts reported INCONCLUSIVE),
+duplicate `run_id` rejection (parsed from the CSV footer), tick-count
+consistency check, and indicator-set consistency check (prevents mixing pre-
+and post-H2 data in one analysis).
+
+**Fix 2 (minor, naming erratum):** The H3 metric is a ratio of *standard
+deviations*, but code labels called it a "variance ratio" (a formally different
+quantity: stddev ratio 1.05 ≡ variance ratio 1.1025). Renamed everywhere in
+code and living docs (`H3StdDevRatio`, `# h3_stddev_ratio`, verdict strings,
+README, pipeline README). The pre-committed introduction report HTML says
+"variance ratio" and is deliberately left untouched — the thesis will carry an
+erratum footnote stating the pre-registered term denoted the ratio of standard
+deviations, and noting the recorded results (median 0.953, range 0.931–0.959)
+fail the threshold under either reading, so no verdict is affected.
+
+**Fix 3 (hardening):** The evaluation harness's display-name→CSV-key map would
+have thrown `KeyNotFoundException` for any indicator outside the original
+seven — i.e. the moment the H2 exercise registers a novel indicator. Unknown
+names now fall back to a sanitized lowercase key, which the Python H2 check
+then correctly flags as novel.
+
+Also fixed: `evaluation_summary.json` serialized numpy values as strings
+("supported": "True"); all metrics are now proper JSON numbers/booleans.
+Deprecated `boxplot(labels=)` → `tick_labels` for the pinned matplotlib 3.10.
