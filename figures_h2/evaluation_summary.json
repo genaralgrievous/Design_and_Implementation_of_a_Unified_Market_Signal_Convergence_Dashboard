@@ -1,0 +1,69 @@
+{
+  "input_files": [
+    "run_h2_seed42.csv"
+  ],
+  "total_runs": 1,
+  "total_ticks": 3000,
+  "H1": {
+    "hypothesis": "H1 \u2014 Normalization Effectiveness",
+    "threshold": 3.0,
+    "runs": 1,
+    "per_indicator_stddev_median": {
+      "adv": 45.52571109079478,
+      "bb": 27.165648197315964,
+      "macd": 35.557328880263476,
+      "mom": 26.81767264150802,
+      "pe": 36.63910672192296,
+      "rsi": 29.25923307881312,
+      "stoch": 36.58180612915992,
+      "vix": 28.91139261388651
+    },
+    "max_stddev": 45.52571109079478,
+    "min_stddev": 26.81767264150802,
+    "max_to_min_ratio": 1.697601119208634,
+    "supported": false,
+    "conclusive": false,
+    "verdict": "H1 INCONCLUSIVE \u2014 only 1 run(s); the pre-committed protocol requires >= 5 seeds"
+  },
+  "H2": {
+    "hypothesis": "H2 \u2014 Architectural Extensibility",
+    "indicators_in_evaluation": [
+      "adv",
+      "bb",
+      "macd",
+      "mom",
+      "pe",
+      "rsi",
+      "stoch",
+      "vix"
+    ],
+    "novel_indicators_detected": [
+      "stoch"
+    ],
+    "supported_by_data": true,
+    "verdict": "H2 evidence requires version-control diff of SignalAggregator.cs before and after adding a new indicator. The pipeline can confirm the evaluation data includes 1 novel indicator(s) beyond the original seven, which is necessary but not sufficient evidence \u2014 the diff inspection itself is documented in the thesis evaluation chapter, Section 4.3."
+  },
+  "H3": {
+    "hypothesis": "H3 \u2014 Composition Stability",
+    "threshold": 1.05,
+    "runs": 1,
+    "per_run": [
+      {
+        "run": "run_h2_seed42.csv",
+        "fw_stddev": 19.72007700799375,
+        "ew_stddev": 18.575865694816805,
+        "ratio": 0.9419773405188465
+      }
+    ],
+    "median_freshness_weighted_stddev": 19.72007700799375,
+    "median_equal_weighted_stddev": 18.575865694816805,
+    "median_stddev_ratio_ew_over_fw": 0.9419773405188465,
+    "ratio_range_across_runs": [
+      0.9419773405188465,
+      0.9419773405188465
+    ],
+    "supported": false,
+    "conclusive": false,
+    "verdict": "H3 INCONCLUSIVE \u2014 only 1 run(s); the pre-committed protocol requires >= 5 seeds before a verdict may be declared"
+  }
+}

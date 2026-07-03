@@ -369,6 +369,66 @@ namespace SignalConvergence.Tests
         }
     }
 
+    // H2 exercise: tests for the novel indicator added after the baseline
+    // commit. Written against IIndicator/IndicatorBase only — no aggregator
+    // changes were needed for any of this to work.
+    public class StochasticIndicatorTests
+    {
+        [Fact]
+        public void Returns_50_With_Insufficient_Data()
+        {
+            var stoch = new StochasticIndicator(period: 14, smoothing: 3);
+            var prices = Enumerable.Range(1, 10).Select(i => (double)i).ToList();
+
+            Assert.Equal(50, stoch.Compute(prices));
+        }
+
+        [Fact]
+        public void Near_100_When_Price_At_Top_Of_Range()
+        {
+            var stoch = new StochasticIndicator(14, 3);
+            var prices = Enumerable.Range(1, 30).Select(i => 100.0 + i).ToList();
+
+            Assert.True(stoch.Compute(prices) > 90);
+        }
+
+        [Fact]
+        public void Near_0_When_Price_At_Bottom_Of_Range()
+        {
+            var stoch = new StochasticIndicator(14, 3);
+            var prices = Enumerable.Range(1, 30).Select(i => 200.0 - i).ToList();
+
+            Assert.True(stoch.Compute(prices) < 10);
+        }
+
+        [Fact]
+        public void Returns_50_For_Flat_Series()
+        {
+            var stoch = new StochasticIndicator(14, 3);
+            var prices = Enumerable.Repeat(100.0, 30).ToList();
+
+            Assert.Equal(50, stoch.Compute(prices));
+        }
+
+        [Fact]
+        public void Novel_Indicator_Registers_And_Contributes_Without_Aggregator_Changes()
+        {
+            // The H2 demonstration with the REAL novel indicator (not a fake):
+            // construct, register, aggregate. SignalAggregator is used purely
+            // through its existing public surface.
+            var agg = new SignalAggregator();
+            agg.Register(new RsiIndicator(14), weight: 15);
+            agg.Register(new StochasticIndicator(14, 3), weight: 10);
+
+            var prices = Enumerable.Range(1, 40).Select(i => 100.0 + i).ToList();
+            var breakdown = agg.ConsensusDetailed(prices);
+
+            Assert.Equal(2, breakdown.Indicators.Count);
+            Assert.Contains(breakdown.Indicators, s => s.Name == "Stochastic (14/3)");
+            Assert.InRange(breakdown.FreshnessWeighted, 0, 100);
+        }
+    }
+
     public class CadencedFeedIndicatorTests
     {
         [Fact]

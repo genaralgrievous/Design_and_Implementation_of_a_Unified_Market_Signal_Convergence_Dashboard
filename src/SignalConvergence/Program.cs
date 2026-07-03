@@ -86,6 +86,10 @@ namespace SignalConvergence
             Register(aggregator, new BollingerIndicator(20), weight: 15);
             Register(aggregator, new MomentumIndicator(10), weight: 10);
 
+            // H2 exercise: the eighth, novel indicator — registered here with
+            // zero changes to SignalAggregator (see docs/H2_Evidence.md)
+            Register(aggregator, new StochasticIndicator(14, 3), weight: 10);
+
             // External-feed indicators — slower cadences, inverse semantics
             // for VIX and P/E, direct semantics for market breadth.
             // Feeds arrive intermittently (cadence x jitter up to 3x), so
@@ -200,7 +204,9 @@ namespace SignalConvergence
         {
             var ticks = IntArg(args, "--ticks", 3000);
             var seed = IntArg(args, "--seed", 42);
-            var output = StringArg(args, "--output", $"runs/run_seed{seed}.csv");
+            var h2 = args.Contains("--h2");
+            var output = StringArg(args, "--output",
+                h2 ? $"runs_h2/run_h2_seed{seed}.csv" : $"runs/run_seed{seed}.csv");
 
             var fullPath = Path.GetFullPath(output);
             var dir = Path.GetDirectoryName(fullPath);
@@ -208,11 +214,11 @@ namespace SignalConvergence
 
             Console.WriteLine("=================================================");
             Console.WriteLine("  Evaluation harness (thesis H1/H3 apparatus)");
-            Console.WriteLine($"  ticks: {ticks}    seed: {seed}");
+            Console.WriteLine($"  ticks: {ticks}    seed: {seed}" + (h2 ? "    [H2: +Stochastic]" : ""));
             Console.WriteLine("=================================================");
             Console.WriteLine();
 
-            var summary = EvaluationRunner.Run(ticks, seed, fullPath);
+            var summary = EvaluationRunner.Run(ticks, seed, fullPath, includeStochastic: h2);
 
             // Invariant culture so quoted numbers match the CSV regardless
             // of the OS locale (e.g. decimal commas on tr-TR).

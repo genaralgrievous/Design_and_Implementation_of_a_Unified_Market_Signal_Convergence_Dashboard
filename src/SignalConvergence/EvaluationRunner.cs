@@ -66,7 +66,15 @@ namespace SignalConvergence.Evaluation
             public Regime Current = Schedule[0];
         }
 
-        public static EvaluationSummary Run(int ticks, int seed, string outputPath)
+        /// <param name="includeStochastic">
+        /// H2 exercise only: additionally registers the novel Stochastic
+        /// indicator (weight 10). Defaults to false so the pre-registered
+        /// seven-indicator specification used for the H1/H3 runs is
+        /// untouched. H2 runs must be written to their own directory —
+        /// analyze_evaluation.py refuses mixed indicator sets by design.
+        /// </param>
+        public static EvaluationSummary Run(
+            int ticks, int seed, string outputPath, bool includeStochastic = false)
         {
             var state = new RunState();
             var priceRng = new Random(seed);
@@ -97,6 +105,9 @@ namespace SignalConvergence.Evaluation
             aggregator.Register(new CadencedFeedIndicator(
                 "Breadth (adv/dec)", isInverse: false, TimeSpan.FromSeconds(5), advFeed, 50.0), weight: 15);
 
+            if (includeStochastic)
+                aggregator.Register(new StochasticIndicator(14, 3), weight: 10);
+
             // Display name → short CSV-safe key expected by analyze_evaluation.py.
             var keyMap = new Dictionary<string, string>
             {
@@ -107,6 +118,7 @@ namespace SignalConvergence.Evaluation
                 ["VIX"] = "vix",
                 ["P/E ratio"] = "pe",
                 ["Breadth (adv/dec)"] = "adv",
+                ["Stochastic (14/3)"] = "stoch",   // H2 novel indicator
             };
 
             var simNow = Epoch;
