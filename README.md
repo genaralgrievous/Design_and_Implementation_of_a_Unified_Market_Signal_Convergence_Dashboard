@@ -111,6 +111,14 @@ consensus = Σ(contribution_i × weight_i × freshness_i) / Σ(weight_i × fresh
 ├── runs/                                  ← experimental CSV data (one file per seed)
 ├── figures/                               ← generated figures + evaluation_summary.json
 ├── docs/
+│   ├── thesis/
+│   │   ├── Chapter1_Introduction.md       ← research question, hypotheses, contributions
+│   │   ├── Chapter2_RelatedWork.md        ← patterns, indicators, fusion literature
+│   │   ├── Chapter3_Architecture.md       ← architecture (reconstructed; original lost)
+│   │   ├── Chapter4_Evaluation.md         ← empirical results, verbatim numbers
+│   │   └── Chapter5_Conclusion.md         ← answer to the research question
+│   ├── H2_Evidence.md                     ← extensibility experiment protocol + empty diff
+│   ├── Defense_QA.md                      ← examiner Q&A preparation
 │   ├── Project_Introduction_Report v2.0.html  ← supervisor-facing report (open in browser)
 │   ├── Project_Continuation_Plan.md       ← phase-by-phase roadmap to defence
 │   ├── Evaluation_Pipeline_README.md      ← end-to-end evaluation workflow
@@ -209,8 +217,8 @@ Tracked phase-by-phase in `docs/Project_Continuation_Plan.md`. Current state:
 - ✅ **Phase 03** — Data acquisition layer (REST + WebSocket adapters)
 - ✅ **Phase 04** — Experimental apparatus (evaluation harness + logger + Python analysis pipeline)
 - ✅ **Phase 05** — Hypothesis evaluation complete: **H1 SUPPORTED** (ratio 1.65 < 3.0), **H2 SUPPORTED** (empty aggregator diff — `docs/H2_Evidence.md`), **H3 NOT SUPPORTED** (stddev ratio 0.953 < 1.05, reported honestly). Data in `runs/`, `runs_h2/`, `figures/`.
-- 🟡 **Phase 06** — Thesis chapters (evaluation chapter drafted at `docs/thesis/Chapter4_Evaluation.md`; introduction, related work, conclusion pending)
-- ⬜ **Phase 07** — Defence preparation
+- 🟡 **Phase 06** — All five chapters drafted in `docs/thesis/` (introduction, related work, architecture [reconstructed], evaluation, conclusion) — **pending supervisor confirmation of the framing (Phase A) and author revision**
+- 🟡 **Phase 07** — Defence preparation started: `docs/Defense_QA.md` (examiner Q&A); slide deck and demo recording pending
 
 ---
 

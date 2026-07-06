@@ -235,3 +235,26 @@ relative weights, so mixing it into the H1/H3 dataset would break
 comparability (the Python pipeline now rejects such mixing anyway);
 (c) Stochastic chosen per the continuation plan — non-trivial windowed
 computation, clear semantics.
+
+## 2026-07-04 — All thesis chapters drafted; Chapter 3 reconstructed
+
+**Context:** The original `Chapter3_Architecture.md` and
+`Thesis_Academic_Skeleton.md` were never in version control and could not be
+found on disk — they predate the repository consolidation and are presumed
+lost (possibly on another machine).
+
+**Chose:** Reconstruct Chapter 3 from the implemented system rather than
+wait: every mechanism described is inspectable in code, and per the
+continuation plan's Phase E the limitations section (3.7) had to be rewritten
+around measured outcomes anyway (H3 falsified, normalizer degeneracy).
+Chapters 1, 2, and 5 drafted per the continuation plan's Phase F outlines;
+`docs/Defense_QA.md` drafted per Phase G. All drafts are explicitly marked
+as pending supervisor confirmation of the framing (Phase A) — the plan's
+warning about writing ahead of confirmation is acknowledged; the user chose
+to proceed and the drafts are structured so the hypotheses/framing sections
+can be revised in place if the supervisor requests changes.
+
+**Caveats recorded:** Chapter 2's bibliography entries are stubs pointing at
+canonical works and must be completed against the actual editions used;
+the multi-agent examiner review of the chapters is still pending (session
+limits) and should run before any submission.
