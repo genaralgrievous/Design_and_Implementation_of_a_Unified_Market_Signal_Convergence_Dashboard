@@ -213,3 +213,25 @@ tick. Before this, demo indicators were permanently fresh, freshness weighting
 was inert, and the FW−EW divergence read 0.00 forever — the dashboard would
 have showcased nothing. Verified live: divergence and freshness decay are now
 observable in the running demo.
+
+## 2026-07-03 — H2 exercise executed: SUPPORTED
+
+**Protocol:** baseline frozen at commit `1731efa`; Stochastic Oscillator
+(close-price Fast %K, %D smoothing 3) implemented in a NEW file
+`StochasticIndicator.cs`; registered in the demo composition root and behind
+`--h2` in the evaluation harness (default off — the pre-registered
+seven-indicator spec for H1/H3 is untouched); full system run (38 tests, one
+3,000-tick evaluation with 8 indicators into `runs_h2/`).
+
+**Measurement:** `git diff 1731efa..166a0d7 -- src/SignalConvergence/SignalConvergence.cs`
+is empty; the aggregator blob hash `7ed3cc7…` is byte-identical before and
+after. Full evidence with threats-to-validity notes: `docs/H2_Evidence.md`.
+
+**Choices worth defending:** (a) new file rather than appending to
+SignalConvergence.cs — makes the evidence maximally clean and is the honest
+reading of "extension without modification"; (b) `--h2` gate rather than
+changing the default evaluation spec — adding an eighth indicator changes
+relative weights, so mixing it into the H1/H3 dataset would break
+comparability (the Python pipeline now rejects such mixing anyway);
+(c) Stochastic chosen per the continuation plan — non-trivial windowed
+computation, clear semantics.

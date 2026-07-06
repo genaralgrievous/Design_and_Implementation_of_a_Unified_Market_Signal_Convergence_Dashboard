@@ -208,8 +208,8 @@ Tracked phase-by-phase in `docs/Project_Continuation_Plan.md`. Current state:
 - ✅ **Phase 02** — Automated test suite (12 tests, including H2 proof)
 - ✅ **Phase 03** — Data acquisition layer (REST + WebSocket adapters)
 - ✅ **Phase 04** — Experimental apparatus (evaluation harness + logger + Python analysis pipeline)
-- 🟡 **Phase 05** — Hypothesis evaluation runs (H1/H3 data collected: 5 seeds × 3000 ticks, see `runs/` and `figures/evaluation_summary.json`; H2 add-indicator exercise pending — must happen after the apparatus is committed)
-- ⬜ **Phase 06** — Remaining thesis chapters (introduction, related work, evaluation, conclusion)
+- ✅ **Phase 05** — Hypothesis evaluation complete: **H1 SUPPORTED** (ratio 1.65 < 3.0), **H2 SUPPORTED** (empty aggregator diff — `docs/H2_Evidence.md`), **H3 NOT SUPPORTED** (stddev ratio 0.953 < 1.05, reported honestly). Data in `runs/`, `runs_h2/`, `figures/`.
+- 🟡 **Phase 06** — Thesis chapters (evaluation chapter drafted at `docs/thesis/Chapter4_Evaluation.md`; introduction, related work, conclusion pending)
 - ⬜ **Phase 07** — Defence preparation
 
 ---
