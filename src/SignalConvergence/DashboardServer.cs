@@ -70,10 +70,19 @@ namespace SignalConvergence.Web
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
         };
 
+        /// <summary>Compact chart point retained for history replay: matches the
+        /// browser's ring-buffer shape {t, fw, ew, delta, stale} exactly.</summary>
+        private readonly record struct HistoryPoint(
+            DateTime T, double Fw, double Ew, double Delta, int Stale);
+
+        private const int HistoryCapacity = 480;   // mirrors the client's MAX_POINTS
+
         private readonly WebApplication _app;
         private readonly ConcurrentDictionary<Guid, WebSocket> _clients = new();
         private readonly CancellationTokenSource _lifetime = new();
         private volatile string? _lastFrameJson;   // replayed to newly connected clients
+        private readonly Queue<HistoryPoint> _history = new();
+        private readonly object _historyLock = new();
 
         /// <summary>
         /// The one inbound command the dashboard accepts: a request to stall a
