@@ -258,3 +258,40 @@ can be revised in place if the supervisor requests changes.
 canonical works and must be completed against the actual editions used;
 the multi-agent examiner review of the chapters is still pending (session
 limits) and should run before any submission.
+
+## 2026-07-10 — Reconciled indicator count and documented indicator metadata
+
+**Chose:** Fixed the one place where "seven" flatly described something that
+actually renders eight rows — the dashboard subtitle (`index.html`, now
+"seven baseline indicators + one plugged-in extension (Stochastic, H2)") and
+Chapter 5's "watch seven incompatible inputs" (now eight, matching 5.1's own
+"the eighth indicator flowed through ... the live dashboard" two paragraphs
+above it). Added `StochasticIndicator.cs` to the README repository-structure
+tree, annotated "H2 novel indicator, added post-freeze". Added a README
+"Indicator registry" table (native scale, inverse, cadence, weight) for all
+eight indicators, sourced from `Program.cs`, `EvaluationRunner.cs`, and
+`StochasticIndicator.cs` directly rather than trusted from memory — weights
+matched the values already on record above (rsi 15, macd 20, bb 15, mom 10,
+vix 15, pe 10, adv 15) with Stochastic's weight (10) confirmed from both
+composition roots.
+
+**Alternatives:** (a) Say "eight" everywhere — rejected, because "seven" is
+correct wherever text describes the pre-registered H1/H3 spec (Chapters 1–4,
+Defense_QA, the evaluation weights, which genuinely sum to 100 without
+Stochastic); flattening that distinction would blur the H2 story the thesis
+is built around. (b) Leave the dashboard subtitle as "eight heterogeneous
+inputs" — rejected in favor of wording that names Stochastic as the
+plugged-in H2 extension, since the point of the eighth row is extensibility
+evidence, not an uncounted indicator.
+
+**Why:** The "seven vs eight" split is intentional — Stochastic is the H2
+exercise, added after the pre-registered baseline commit, present in the
+live demo and `--h2` evaluation runs but excluded from the H1/H3 dataset by
+design. The only bugs were places where prose said "seven" about something
+that is observably eight (the running dashboard); everywhere else "seven"
+was already correct and was left untouched to avoid churning chapters that
+already state the distinction correctly.
+
+**Untouched by design:** `SignalConvergence.cs` (the H2 evidence artifact —
+its diff must stay empty) and `docs/Project_Introduction_Report v2.0.html`
+(covered by the erratum policy, not live-edited).

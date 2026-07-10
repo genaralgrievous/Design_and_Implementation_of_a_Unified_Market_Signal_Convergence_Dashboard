@@ -59,7 +59,7 @@ Three observations generalize past market indicators:
 3. **The measurement architecture is the readability architecture.** The
    same decomposition that fills the evaluation CSVs (raw value, normalized
    contribution, freshness, weight, per indicator, per cycle) drives a live
-   dashboard on which a non-specialist can watch seven incompatible inputs
+   dashboard on which a non-specialist can watch eight incompatible inputs
    become one legible score. Instrumentation designed for hypotheses turned
    out to be the system's best explanation of itself.
 

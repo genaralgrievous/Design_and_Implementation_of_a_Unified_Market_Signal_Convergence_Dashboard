@@ -89,6 +89,27 @@ consensus = Σ(contribution_i × weight_i × freshness_i) / Σ(weight_i × fresh
 
 ---
 
+## Indicator registry
+
+The seven-indicator set below is the pre-registered H1/H3 evaluation spec (weights sum to 100). Stochastic is the H2 extensibility exercise — registered at both composition roots with zero changes to `SignalAggregator`, but deliberately excluded from the H1/H3 runs; it appears in the live/simulated demo (all eight rows) and in `--h2` evaluation runs only.
+
+| Indicator | Native scale | Inverse | Cadence¹ | Weight |
+|---|---|---|---|---|
+| RSI (14) | 0–100 (bounded oscillator) | No | every tick (250 ms) | 15 |
+| MACD (12/26) | Unbounded (EMA spread, price units) | No | every tick (250 ms) | 20 |
+| Bollinger %B (20) | 0–100 nominal (can exceed on breakouts) | No | every tick (250 ms) | 15 |
+| Momentum (10) | Unbounded (% price change) | No | every tick (250 ms) | 10 |
+| VIX | ~9–70 (index points) | Yes | 15 s nominal² | 15 |
+| P/E ratio | ~8–45 (ratio) | Yes | 10 s nominal² | 10 |
+| Breadth (adv/dec) | ~5–95 (%) | No | 5 s nominal² | 15 |
+| Stochastic (14/3) | 0–100 (bounded oscillator) | No | every tick (250 ms) | 10³ |
+
+¹ Cadence is the evaluation-harness specification (`EvaluationRunner.cs`); see footnote 2 for how the demo differs.
+² External-feed cadences are nominal. The evaluation harness jitters each scheduled arrival ×[1.0, 3.0] and drops 10% of them entirely (feed stays stale). The live/simulated demo (`Program.cs`) jitters arrivals the same way but has no dropout.
+³ **Stochastic is the H2 extension**, not part of the pre-registered spec — the seven weights above already sum to 100 without it. It is registered in the demo composition root (always on) and behind the evaluation harness's `--h2` flag (off by default).
+
+---
+
 ## Repository structure
 
 ```
@@ -99,6 +120,7 @@ consensus = Σ(contribution_i × weight_i × freshness_i) / Σ(weight_i × fresh
 ├── src/
 │   └── SignalConvergence/
 │       ├── SignalConvergence.cs           ← IIndicator + 7 indicators + aggregator + virtual clock
+│       ├── StochasticIndicator.cs         ← H2 novel indicator, added post-freeze
 │       ├── DataAcquisition.cs             ← IDataSource + Binance/AlphaVantage adapters
 │       ├── EvaluationLogger.cs            ← CSV logger + summary statistics
 │       ├── EvaluationRunner.cs            ← experimental apparatus (synthetic data spec)
