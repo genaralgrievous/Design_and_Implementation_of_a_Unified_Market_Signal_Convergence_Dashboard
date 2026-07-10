@@ -295,3 +295,59 @@ already state the distinction correctly.
 **Untouched by design:** `SignalConvergence.cs` (the H2 evidence artifact —
 its diff must stay empty) and `docs/Project_Introduction_Report v2.0.html`
 (covered by the erratum policy, not live-edited).
+
+## 2026-07-10 — Dashboard readability upgrade (eight features)
+
+**Context:** User request: "add new features to the dashboard, make data more
+readable with a suitable approach." A three-lens design panel (thesis
+evidence / readability-UX / defense demo) proposed features independently; a
+synthesis pass merged them into eight, all verified live before commit.
+
+**Chose (per feature, with the defensible position):**
+
+1. *Influence column* — nominal (EW) vs effective (FW) weight share as paired
+   mini-bars per indicator. Makes the step-4 composition denominator visible:
+   staleness visibly drains a feed's share into the fresh rows.
+2. *Band ribbon + generated headline* — the 30/45/55/70 band thresholds drawn
+   as a labeled ribbon (presentation-only, mirrors `FormatScore`), plus a
+   one-line headline naming the strongest positive/negative contribution.
+   Band label uses 2-point hysteresis so it cannot flicker on a boundary.
+3. *Freshness clocks* — age readout + decay track spanning [0, 3.4×cadence]:
+   the engine's exact decay geometry (pinned at 1.0 until 1×cadence, floor
+   0.2 at 3.4×), demonstrable live.
+4. *Chart interaction* — relative time axis, crosshair with keyboard fallback
+   (tooltips never gate), right-edge value chips, freeze toggle (Space).
+5. *Divergence pane* — FW−EW on a second zero-centered pane sharing the time
+   axis (never dual-axis), amber bands wherever a stale feed existed: every
+   divergence excursion is visibly anchored to a staleness episode (H3).
+6. *Table semantics* — per-indicator units, de-emphasized raw values, 1 Hz
+   digit throttle (geometry stays 4 Hz), pre-inversion ghost ring mirrored
+   around 50 on VIX/P-E, gold "H2 extension" tag on Stochastic.
+7. *Stream watchdog* — the dashboard applies the same staleness honesty to
+   itself that the engine applies to feeds: no frames for >2.5 s dims the
+   page and says so.
+8. *Fault injection* — "inject outage 30s" per mock cadenced feed. The
+   browser sends a single whitelisted control command; `Intermittent()`
+   suppresses arrivals, which is indistinguishable (to the engine) from
+   ordinary between-arrival silence. Explicitly labeled fault injection —
+   standard experimental practice, not staging.
+
+**Constraints honored:** `SignalConvergence.cs` (engine) untouched; all
+derived metrics (shares, signed contributions, decay phase, age) computed
+server-side in `Program.BuildFrame` from the engine's own snapshot, so the
+"browser performs no indicator math" claim survives — the browser selects,
+formats, and positions. Vanilla JS, no dependencies, light navy/gold theme.
+
+**Alternatives rejected (by the synthesis pass):** per-row sparklines (8
+canvases at 4 Hz = jank/memory risk; time dimension already on the main
+chart), rolling-σ H3 stat tiles (least readable numbers on the page), event
+log ticker (largest new machinery, story already covered), delta-card
+sparkline (superseded by the divergence pane), projector-mode toggle (its
+wins baked into base styles instead).
+
+**Verification:** series palette validated in-browser with the design-system
+validator (FW/EW adjacent CVD ΔE 80.9, all-pairs with the divergence navy
+36.1, all ≥ the 12 target; contrast ≥ 3:1); all eight features exercised
+live in the preview browser (outage countdown, share redistribution,
+crosshair/keyboard, freeze, watchdog banner, inversion mirror 100.0→0.0);
+38/38 tests pass.

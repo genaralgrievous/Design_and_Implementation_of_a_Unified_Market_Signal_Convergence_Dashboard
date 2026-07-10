@@ -30,10 +30,26 @@ namespace SignalConvergence
     /// </summary>
     public class Program
     {
-        // Display metadata per registered indicator (semantic direction and
-        // cadence), captured at registration for the dashboard payload.
-        private static readonly Dictionary<string, (bool IsInverse, double CadenceMs)>
+        // Display metadata per registered indicator, captured at registration
+        // for the dashboard payload. Holding the IIndicator reference lets
+        // BuildFrame read LastUpdate for the freshness-clock display without
+        // touching the engine.
+        private sealed record IndicatorRegistration(
+            IIndicator Indicator, string Unit, bool IsExtension);
+
+        private static readonly Dictionary<string, IndicatorRegistration>
             IndicatorMeta = new();
+
+        // Defense-demo fault injection: feeds listed here can be stalled from
+        // the dashboard; a stalled feed simply produces no new observations
+        // until the deadline, which is indistinguishable (to the engine) from
+        // its normal between-arrival silence.
+        private static readonly System.Collections.Concurrent
+            .ConcurrentDictionary<string, DateTime> StallUntil = new();
+        // Concurrent because it is written at registration and read from
+        // WebSocket handler threads (stall commands).
+        private static readonly System.Collections.Concurrent
+            .ConcurrentDictionary<string, byte> StallableFeeds = new();
 
         public static async Task Main(string[] args)
         {
@@ -50,6 +66,14 @@ namespace SignalConvergence
             if (args.Contains("--web"))
             {
                 server = new DashboardServer(IntArg(args, "--port", 5088));
+                // Fault injection from the dashboard: only feeds registered as
+                // stallable (the cadenced mock feeds) are honored, so the
+                // command channel cannot touch price-derived indicators.
+                server.StallRequested += (name, seconds) =>
+                {
+                    if (StallableFeeds.ContainsKey(name))
+                        StallUntil[name] = SignalClock.Now().AddSeconds(seconds);
+                };
                 await server.StartAsync();
             }
 
@@ -81,14 +105,15 @@ namespace SignalConvergence
             var aggregator = new SignalAggregator();
 
             // Price-derived indicators — refresh on every tick
-            Register(aggregator, new RsiIndicator(period: 14), weight: 15);
-            Register(aggregator, new MacdIndicator(12, 26), weight: 20);
-            Register(aggregator, new BollingerIndicator(20), weight: 15);
-            Register(aggregator, new MomentumIndicator(10), weight: 10);
+            Register(aggregator, new RsiIndicator(period: 14), weight: 15, unit: "idx");
+            Register(aggregator, new MacdIndicator(12, 26), weight: 20, unit: "pts");
+            Register(aggregator, new BollingerIndicator(20), weight: 15, unit: "%B");
+            Register(aggregator, new MomentumIndicator(10), weight: 10, unit: "%");
 
             // H2 exercise: the eighth, novel indicator — registered here with
             // zero changes to SignalAggregator (see docs/H2_Evidence.md)
-            Register(aggregator, new StochasticIndicator(14, 3), weight: 10);
+            Register(aggregator, new StochasticIndicator(14, 3), weight: 10,
+                unit: "%K", isExtension: true);
 
             // External-feed indicators — slower cadences, inverse semantics
             // for VIX and P/E, direct semantics for market breadth.
@@ -97,16 +122,16 @@ namespace SignalConvergence
             // actually observable in the demo, mirroring real feed behavior.
             Register(aggregator, new CadencedFeedIndicator(
                 "VIX", isInverse: true, TimeSpan.FromSeconds(15),
-                Intermittent(MockVixFeed(), TimeSpan.FromSeconds(15)),
-                initialValue: 18.0), weight: 15);
+                Intermittent("VIX", MockVixFeed(), TimeSpan.FromSeconds(15)),
+                initialValue: 18.0), weight: 15, unit: "pts");
             Register(aggregator, new CadencedFeedIndicator(
                 "P/E ratio", isInverse: true, TimeSpan.FromSeconds(10),
-                Intermittent(MockPeFeed(), TimeSpan.FromSeconds(10)),
-                initialValue: 22.0), weight: 10);
+                Intermittent("P/E ratio", MockPeFeed(), TimeSpan.FromSeconds(10)),
+                initialValue: 22.0), weight: 10, unit: "×");
             Register(aggregator, new CadencedFeedIndicator(
                 "Breadth (adv/dec)", isInverse: false, TimeSpan.FromSeconds(5),
-                Intermittent(MockBreadthValue(), TimeSpan.FromSeconds(5)),
-                initialValue: 50.0), weight: 15);
+                Intermittent("Breadth (adv/dec)", MockBreadthValue(), TimeSpan.FromSeconds(5)),
+                initialValue: 50.0), weight: 15, unit: "%");
 
             Console.WriteLine("Registered indicators:");
             foreach (var (name, isStale, freshness) in aggregator.StalenessReport())
@@ -116,28 +141,82 @@ namespace SignalConvergence
             return aggregator;
         }
 
-        private static void Register(SignalAggregator aggregator, IIndicator indicator, double weight)
+        private static void Register(SignalAggregator aggregator, IIndicator indicator,
+            double weight, string unit, bool isExtension = false)
         {
             aggregator.Register(indicator, weight);
             IndicatorMeta[indicator.Name] =
-                (indicator.IsInverse, indicator.Cadence.TotalMilliseconds);
+                new IndicatorRegistration(indicator, unit, isExtension);
+            if (indicator is CadencedFeedIndicator) StallableFeeds[indicator.Name] = 1;
         }
+
+        // Freshness (SignalConvergence.cs) is pinned at 1.0 until 1x cadence,
+        // then decays linearly, reaching the 0.2 floor at 1 + 0.8*3 = 3.4x
+        // cadence. The dashboard's decay track spans exactly [0, 3.4x cadence]
+        // so its marker touches the right edge at the instant the floor is hit.
+        private const double DecaySpanCadences = 3.4;
 
         private static DashboardFrame BuildFrame(
             string mode, string symbol, double price, string regime, ConsensusBreakdown b)
         {
+            var now = SignalClock.Now();
+
+            // Denominators of the two weighting configurations — the same sums
+            // the engine's ConsensusDetailed uses, recomputed here from its own
+            // per-indicator snapshot output (weight, freshness) for display.
+            double ewTotal = 0, fwTotal = 0;
+            foreach (var s in b.Indicators)
+            {
+                ewTotal += s.Weight;
+                fwTotal += s.Weight * s.Freshness;
+            }
+
             var indicators = b.Indicators.Select(s =>
             {
-                var meta = IndicatorMeta.TryGetValue(s.Name, out var m)
-                    ? m : (IsInverse: false, CadenceMs: 0.0);
+                var meta = IndicatorMeta.TryGetValue(s.Name, out var m) ? m : null;
+                var isInverse = meta?.Indicator.IsInverse ?? false;
+                var cadenceMs = meta?.Indicator.Cadence.TotalMilliseconds ?? 0.0;
+
+                var lastUpdate = meta?.Indicator.LastUpdate ?? DateTime.MinValue;
+                var msSince = lastUpdate == DateTime.MinValue
+                    ? -1.0 : (now - lastUpdate).TotalMilliseconds;
+                var decayPhase = cadenceMs <= 0 || msSince < 0
+                    ? 0.0
+                    : Math.Clamp(msSince / (cadenceMs * DecaySpanCadences), 0.0, 1.0);
+
+                var shareEw = ewTotal > 0 ? s.Weight / ewTotal * 100 : 0;
+                var fwFraction = fwTotal > 0 ? s.Weight * s.Freshness / fwTotal : 0;
+
+                var outageMs = StallUntil.TryGetValue(s.Name, out var until)
+                    ? Math.Max(0, (until - now).TotalMilliseconds) : 0;
+
                 return new DashboardIndicator(
                     s.Name, s.Raw, s.Normalized, s.Freshness, s.Weight,
-                    meta.IsInverse, meta.CadenceMs);
+                    isInverse, cadenceMs,
+                    Unit: meta?.Unit ?? "",
+                    IsExtension: meta?.IsExtension ?? false,
+                    // Snapshot Normalized is post-inversion; undo it for display
+                    // so the semantic flip is visible (mirror around 50).
+                    NormalizedPreInversion: isInverse ? 100 - s.Normalized : s.Normalized,
+                    ShareEqualWeighted: shareEw,
+                    ShareFreshnessWeighted: fwFraction * 100,
+                    // Signed pull on the FW consensus in points vs the 50-neutral
+                    // baseline; contributions sum exactly to (consensus - 50).
+                    Contribution: fwFraction * (s.Normalized - 50),
+                    MsSinceUpdate: msSince,
+                    DecayPhase: decayPhase,
+                    ForcedOutageMsRemaining: outageMs,
+                    CanStall: StallableFeeds.ContainsKey(s.Name));
             }).ToList();
+
+            var staleCount = b.Indicators.Count(s => s.Freshness < 0.999);
 
             return new DashboardFrame(
                 DateTime.UtcNow, mode, symbol, price, regime,
-                b.FreshnessWeighted, b.EqualWeighted, indicators);
+                b.FreshnessWeighted, b.EqualWeighted,
+                Divergence: b.FreshnessWeighted - b.EqualWeighted,
+                StaleCount: staleCount,
+                indicators);
         }
 
         private static Func<double> MockVixFeed()
@@ -184,15 +263,21 @@ namespace SignalConvergence
         /// random jitter in [1, 3] has elapsed. Between arrivals the indicator
         /// serves its cached value and its freshness decays — making the
         /// freshness mechanism visible in the live/simulated demo.
+        /// A dashboard-requested stall (fault injection) simply suppresses
+        /// arrivals until the deadline — from the engine's perspective this is
+        /// identical to the feed's ordinary between-arrival silence.
         /// </summary>
         private static Func<(double, bool)> Intermittent(
-            Func<double> nextValue, TimeSpan nominalCadence)
+            string feedName, Func<double> nextValue, TimeSpan nominalCadence)
         {
             var rng = new Random();
             var nextArrival = SignalClock.Now();   // first observation arrives immediately
             return () =>
             {
                 var now = SignalClock.Now();
+                if (StallUntil.TryGetValue(feedName, out var stalledUntil)
+                    && now < stalledUntil)
+                    return (0, false);
                 if (now < nextArrival) return (0, false);
                 nextArrival = now + TimeSpan.FromMilliseconds(
                     nominalCadence.TotalMilliseconds * (1 + rng.NextDouble() * 2));

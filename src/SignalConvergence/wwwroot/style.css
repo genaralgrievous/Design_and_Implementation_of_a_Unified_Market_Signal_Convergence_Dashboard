@@ -66,6 +66,26 @@ h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: 0.02em; }
 .dot.on  { background: #3FBF6F; box-shadow: 0 0 6px #3FBF6F88; }
 .dot.off { background: var(--ew); }
 
+#freeze-btn {
+  font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.08em;
+  text-transform: uppercase; color: #F5F2EA; background: transparent;
+  border: 1px solid var(--gold); border-radius: 4px; padding: 0.3rem 0.7rem;
+  cursor: pointer;
+}
+#freeze-btn:hover { background: rgba(155, 131, 69, 0.25); }
+body.frozen #freeze-btn { background: var(--gold); color: var(--navy-deep); }
+
+/* ── Status banners ─────────────────────────────────────── */
+
+.banner {
+  max-width: 1180px; margin: 0.9rem auto -0.4rem; padding: 0.45rem 1.2rem;
+  font-family: var(--mono); font-size: 0.78rem; border-radius: 4px;
+}
+.banner.frozen { background: #F4EDDC; border: 1px solid var(--gold); color: #6B5A2A; }
+.banner.lost   { background: #F7E2DC; border: 1px solid var(--stale); color: #7A2A1C; }
+
+body.stream-lost main, body.stream-lost footer { opacity: 0.45; }
+
 /* ── Layout ─────────────────────────────────────────────── */
 
 main { max-width: 1180px; margin: 1.4rem auto; padding: 0 1.2rem; display: grid; gap: 1.2rem; }
@@ -106,12 +126,49 @@ h2 { font-size: 0.95rem; font-weight: 600; letter-spacing: 0.02em; }
 .big-score { font-family: var(--mono); font-size: 2.6rem; font-weight: 600; color: var(--fw); line-height: 1.1; }
 .big-score.secondary { color: var(--ew); }
 .big-score.delta { color: var(--navy); }
+.big-score.delta.notable { font-weight: 700; }
 
 .score-label { font-size: 0.78rem; color: var(--navy-soft); margin: 0.25rem 0 0.6rem; }
 
 .score-bar { height: 8px; background: var(--grid); border-radius: 4px; overflow: hidden; }
 .score-bar-fill { height: 100%; width: 0; background: var(--fw); border-radius: 4px; transition: width 0.25s ease; }
 .score-bar-fill.ew { background: var(--ew); }
+
+/* Plain-language headline under the FW score */
+.headline {
+  font-size: 0.8rem; color: var(--navy); margin: 0.25rem 0 0.7rem;
+  min-height: 1.05rem;
+}
+
+/* Band ribbon: the 0–100 scale as five labeled qualitative segments.
+   Muted diverging tints — navy side bearish, gold side bullish, neutral
+   center — with 2px surface gaps between segments. */
+.band-ribbon {
+  position: relative; display: flex; gap: 2px; height: 12px;
+  border-radius: 4px; overflow: hidden;
+}
+.band-seg.s1 { flex-basis: 30%; background: #CBD3E4; }
+.band-seg.s2 { flex-basis: 15%; background: #DFE4EE; }
+.band-seg.s3 { flex-basis: 10%; background: #EDEBE3; }
+.band-seg.s4 { flex-basis: 15%; background: #EAE3CF; }
+.band-seg.s5 { flex-basis: 30%; background: #DCD0AC; }
+
+.band-marker {
+  position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px;
+  background: var(--navy); transition: left 0.2s linear;
+}
+
+.band-names { display: flex; gap: 2px; margin-top: 0.25rem; }
+.band-names span {
+  font-size: 0.58rem; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--navy-soft); text-align: center; opacity: 0.65;
+}
+.band-names .s1 { flex-basis: 30%; }
+.band-names .s2 { flex-basis: 15%; }
+.band-names .s3 { flex-basis: 10%; }
+.band-names .s4 { flex-basis: 15%; }
+.band-names .s5 { flex-basis: 30%; }
+.band-names span.active { opacity: 1; font-weight: 700; color: var(--navy); }
 
 /* ── Indicator table ────────────────────────────────────── */
 
@@ -127,6 +184,8 @@ td { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--grid); font-size: 0.
 
 tr:last-child td { border-bottom: none; }
 
+tr.ext-row td:first-child { border-left: 3px solid var(--gold); }
+
 .ind-name { font-weight: 600; }
 
 .ind-meta { font-size: 0.68rem; color: var(--navy-soft); font-family: var(--mono); }
@@ -137,20 +196,50 @@ tr:last-child td { border-bottom: none; }
   padding: 0 0.25rem; margin-left: 0.4rem; vertical-align: middle;
 }
 
-.col-raw, td.raw { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.ext-tag {
+  display: inline-block; font-size: 0.62rem; font-family: var(--mono);
+  color: var(--gold); border: 1px solid var(--gold); border-radius: 3px;
+  padding: 0 0.25rem; margin-left: 0.4rem; vertical-align: middle;
+}
+
+/* Raw values are thesis evidence, not the reading — de-emphasized. */
+.col-raw, td.raw { text-align: right; white-space: nowrap; }
+td.raw { font-family: var(--mono); font-size: 0.76rem; color: var(--navy-soft); font-variant-numeric: tabular-nums; }
+.raw-unit { font-size: 0.62rem; margin-left: 0.2rem; opacity: 0.75; }
 
 .norm-cell { display: flex; align-items: center; gap: 0.6rem; }
 
-.norm-track { flex: 1; height: 12px; background: var(--grid); border-radius: 6px; overflow: hidden; position: relative; }
+.norm-track { flex: 1; height: 12px; background: var(--grid); border-radius: 6px; overflow: visible; position: relative; }
 
 .norm-track::after {  /* midline at 50 */
   content: ""; position: absolute; left: 50%; top: 0; bottom: 0;
   width: 1px; background: rgba(20, 33, 61, 0.25);
 }
 
-.norm-fill { height: 100%; width: 0; background: var(--fw-soft); border-left: 3px solid var(--fw); transition: width 0.25s ease; }
+.norm-fill { height: 100%; width: 0; background: var(--fw-soft); border-left: 3px solid var(--fw); border-radius: 6px 0 0 6px; transition: width 0.25s ease; }
 
-.norm-val { font-family: var(--mono); width: 3.2rem; text-align: right; }
+/* Inversion trace (VIX, P/E): hollow ring at the PRE-inversion position,
+   hairline connector to the post-inversion bar edge — the two mirror
+   around the 50 midline, making the semantic flip geometrically visible. */
+.norm-ghost {
+  position: absolute; top: 50%; width: 10px; height: 10px;
+  margin: -5px 0 0 -5px; border-radius: 50%;
+  border: 2px solid var(--navy-soft); background: var(--card);
+  transition: left 0.25s ease; z-index: 1;
+}
+.norm-connector {
+  position: absolute; top: 50%; height: 0;
+  border-top: 1px dashed rgba(61, 79, 115, 0.55);
+  transition: left 0.25s ease, width 0.25s ease;
+}
+
+.norm-vals { width: 3.6rem; text-align: right; }
+.norm-val { font-family: var(--mono); display: block; }
+.norm-pre { font-family: var(--mono); font-size: 0.62rem; color: var(--navy-soft); display: block; }
+
+/* ── Freshness cell ─────────────────────────────────────── */
+
+.fresh-cell-inner { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
 
 .fresh-pill {
   font-family: var(--mono); font-size: 0.78rem; border-radius: 10px;
@@ -160,19 +249,88 @@ tr:last-child td { border-bottom: none; }
 .fresh-pill.aging { background: var(--aging); }
 .fresh-pill.stale { background: var(--stale); }
 
-td.weight { font-family: var(--mono); text-align: right; color: var(--navy-soft); }
+.fresh-age { font-family: var(--mono); font-size: 0.64rem; color: var(--navy-soft); }
+
+/* Decay track spans [0, 3.4 × cadence] — freshness is pinned at 1.0 left of
+   the tick (1 × cadence), decays linearly after it, and hits the 0.2 floor
+   exactly at the right edge. Neutral colors: status stays on the pill. */
+.decay-track {
+  position: relative; width: 64px; height: 5px;
+  background: var(--grid); border-radius: 3px; margin: 3px 0;
+}
+.decay-tick {
+  position: absolute; left: 29.4%; top: -2px; bottom: -2px; width: 1px;
+  background: rgba(20, 33, 61, 0.4);
+}
+.decay-marker {
+  position: absolute; top: -2px; width: 9px; height: 9px; margin-left: -4.5px;
+  border-radius: 50%; background: var(--navy-soft);
+  border: 2px solid var(--card); transition: left 0.2s linear;
+}
+
+.stall-btn {
+  font-family: var(--mono); font-size: 0.62rem; color: var(--navy-soft);
+  background: none; border: 1px solid var(--grid); border-radius: 3px;
+  padding: 0.05rem 0.35rem; cursor: pointer;
+}
+.stall-btn:hover:not(:disabled) { border-color: var(--stale); color: var(--stale); }
+.stall-btn:disabled { cursor: default; color: var(--stale); border-color: transparent; padding-left: 0; }
+
+/* ── Influence cell: nominal (EW) vs effective (FW) weight share ── */
+
+.col-inf { min-width: 180px; }
+
+.inf-cell { display: flex; flex-direction: column; gap: 3px; }
+
+.inf-row { display: flex; align-items: center; gap: 0.4rem; }
+
+.inf-key {
+  font-family: var(--mono); font-size: 0.58rem; text-transform: uppercase;
+  color: var(--navy-soft); width: 1.3rem; flex: none;
+}
+
+.inf-track { flex: 1; height: 7px; background: var(--grid); border-radius: 4px; overflow: hidden; }
+
+.inf-fill { height: 100%; width: 0; border-radius: 4px; transition: width 0.15s linear; }
+.inf-fill.ew { background: var(--navy-soft); opacity: 0.5; }
+.inf-fill.fw { background: var(--fw); }
+
+.inf-val { font-family: var(--mono); font-size: 0.7rem; width: 3.1rem; text-align: right; flex: none; font-variant-numeric: tabular-nums; }
+
+.inf-delta { font-family: var(--mono); font-size: 0.62rem; color: var(--navy-soft); text-align: right; min-height: 0.75rem; }
 
 /* ── Chart ──────────────────────────────────────────────── */
 
+.chart-wrap { position: relative; }
+
 .chart-panel canvas { width: 100%; display: block; }
 
-.legend { display: flex; gap: 1.2rem; font-size: 0.75rem; color: var(--navy-soft); }
+#chart:focus-visible { outline: 2px solid var(--fw); outline-offset: 2px; }
+
+#cross-chip {
+  position: absolute; top: 6px; pointer-events: none; z-index: 5;
+  background: var(--card); border: 1px solid var(--grid); border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(20, 33, 61, 0.12);
+  padding: 0.3rem 0.55rem; font-family: var(--mono); font-size: 0.7rem;
+  color: var(--navy); white-space: nowrap;
+}
+#cross-chip .key {
+  display: inline-block; width: 9px; height: 3px; border-radius: 1px;
+  vertical-align: middle; margin-right: 0.25rem;
+}
+#cross-chip .sep { color: var(--navy-soft); margin: 0 0.35rem; }
+
+.legend { display: flex; gap: 1.2rem; font-size: 0.75rem; color: var(--navy-soft); flex-wrap: wrap; }
 
 .legend-item { display: flex; align-items: center; gap: 0.35rem; }
 
 .swatch { width: 14px; height: 3px; display: inline-block; border-radius: 2px; }
 .swatch.fw { background: var(--fw); }
 .swatch.ew { background: var(--ew); }
+.swatch.div { background: var(--navy); }
+.swatch.stale-band { background: var(--aging); opacity: 0.3; height: 10px; }
+
+.chart-note { margin-top: 0.5rem; }
 
 /* ── Footer ─────────────────────────────────────────────── */
 

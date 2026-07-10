@@ -18,17 +18,41 @@
       <div class="session-item"><span class="lbl">symbol</span><span id="symbol">—</span></div>
       <div class="session-item"><span class="lbl">regime</span><span id="regime">—</span></div>
       <div class="session-item"><span class="lbl">price</span><span id="price">—</span></div>
+      <button id="freeze-btn" type="button"
+              title="Freeze the display for inspection (Space). The engine keeps computing and frames keep buffering.">freeze</button>
       <div class="session-item conn"><span class="dot" id="conn-dot"></span><span id="conn-text">connecting…</span></div>
     </div>
   </header>
+
+  <div id="frozen-banner" class="banner frozen" hidden>
+    DISPLAY FROZEN — engine still computing · <span id="frozen-count">0</span> frames buffered · press Space to resume
+  </div>
+  <div id="lost-banner" class="banner lost" hidden>
+    STREAM INTERRUPTED — <span id="lost-detail">…</span>
+  </div>
 
   <main>
     <section class="consensus-panel">
       <div class="consensus-card primary">
         <div class="card-label">Consensus — freshness-weighted</div>
         <div class="big-score" id="fw-score">—</div>
-        <div class="score-label" id="fw-label">waiting for data</div>
-        <div class="score-bar"><div class="score-bar-fill" id="fw-bar"></div></div>
+        <div class="headline" id="fw-headline">waiting for data…</div>
+        <div class="band-ribbon" id="fw-ribbon"
+             title="The 0–100 consensus mapped to qualitative bands — presentation only, no role in the engine or the evaluation">
+          <div class="band-seg s1"></div>
+          <div class="band-seg s2"></div>
+          <div class="band-seg s3"></div>
+          <div class="band-seg s4"></div>
+          <div class="band-seg s5"></div>
+          <div class="band-marker" id="band-marker"></div>
+        </div>
+        <div class="band-names">
+          <span class="s1" data-band="Bearish">bearish</span>
+          <span class="s2" data-band="Lean bear">lean bear</span>
+          <span class="s3" data-band="Neutral">neutral</span>
+          <span class="s4" data-band="Lean bull">lean bull</span>
+          <span class="s5" data-band="Bullish">bullish</span>
+        </div>
       </div>
       <div class="consensus-card">
         <div class="card-label">Equal-weighted baseline</div>
@@ -39,7 +63,7 @@
       <div class="consensus-card">
         <div class="card-label">FW − EW divergence</div>
         <div class="big-score delta" id="delta-score">—</div>
-        <div class="score-label">weighting configurations diverge when data goes stale (H3)</div>
+        <div class="score-label" id="delta-phrase">weighting configurations diverge when data goes stale (H3)</div>
       </div>
     </section>
 
@@ -55,7 +79,7 @@
             <th class="col-raw">raw value</th>
             <th class="col-norm">normalized contribution (0–100)</th>
             <th class="col-fresh">freshness</th>
-            <th class="col-weight">weight</th>
+            <th class="col-inf">influence (EW → FW share)</th>
           </tr>
         </thead>
         <tbody><!-- rows created by app.js on first frame --></tbody>
@@ -68,15 +92,24 @@
         <div class="legend">
           <span class="legend-item"><span class="swatch fw"></span>freshness-weighted (proposed)</span>
           <span class="legend-item"><span class="swatch ew"></span>equal-weighted (baseline)</span>
+          <span class="legend-item"><span class="swatch div"></span>FW − EW divergence (lower pane)</span>
+          <span class="legend-item"><span class="swatch stale-band"></span>stale feed present</span>
         </div>
       </div>
-      <canvas id="chart" height="220"></canvas>
+      <div class="chart-wrap">
+        <canvas id="chart" height="320" tabindex="0"
+                aria-label="Consensus history. Hover, or focus and use arrow keys, to inspect data points."></canvas>
+        <div id="cross-chip" hidden></div>
+      </div>
+      <div class="panel-note chart-note">top pane: consensus under both weightings · bottom pane: divergence (FW − EW) on the same time axis · amber shading marks moments with a stale feed · hover or focus + arrow keys to inspect</div>
     </section>
   </main>
 
   <footer>
     All values computed by the C# SignalAggregator and pushed over a WebSocket —
-    the browser renders, it does not compute.
+    the browser renders, it does not compute. The only inbound message is the
+    labeled fault-injection command used in the demo ("inject outage"), which
+    stalls a mock feed; it never touches the aggregation engine.
   </footer>
 
   <script src="app.js"></script>

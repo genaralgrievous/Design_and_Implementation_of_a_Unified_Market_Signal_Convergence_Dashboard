@@ -30,6 +30,8 @@ namespace SignalConvergence.Web
         string Regime,
         double ConsensusFreshnessWeighted,
         double ConsensusEqualWeighted,
+        double Divergence,
+        int StaleCount,
         IReadOnlyList<DashboardIndicator> Indicators);
 
     public record DashboardIndicator(
@@ -39,7 +41,17 @@ namespace SignalConvergence.Web
         double Freshness,
         double Weight,
         bool IsInverse,
-        double CadenceMs);
+        double CadenceMs,
+        string Unit,
+        bool IsExtension,
+        double NormalizedPreInversion,
+        double ShareEqualWeighted,
+        double ShareFreshnessWeighted,
+        double Contribution,
+        double MsSinceUpdate,
+        double DecayPhase,
+        double ForcedOutageMsRemaining,
+        bool CanStall);
 
     /// <summary>
     /// Minimal web host for the live dashboard (--web flag). Serves the static
@@ -62,6 +74,14 @@ namespace SignalConvergence.Web
         private readonly ConcurrentDictionary<Guid, WebSocket> _clients = new();
         private readonly CancellationTokenSource _lifetime = new();
         private volatile string? _lastFrameJson;   // replayed to newly connected clients
+
+        /// <summary>
+        /// The one inbound command the dashboard accepts: a request to stall a
+        /// named feed for N seconds (defense-demo fault injection). Control
+        /// plane only — the browser still performs no indicator math, and the
+        /// handler decides which feeds are actually stallable.
+        /// </summary>
+        public event Action<string, int>? StallRequested;
 
         public int Port { get; }
 
@@ -159,8 +179,11 @@ namespace SignalConvergence.Web
                 catch { /* client vanished between accept and first send */ }
             }
 
-            // Drain incoming messages purely to observe the close handshake;
-            // the dashboard protocol is one-directional (server -> browser).
+            // Drain incoming messages to observe the close handshake. The data
+            // protocol stays one-directional (server -> browser); the only
+            // inbound message honored is the fault-injection command
+            // {"cmd":"stall","indicator":"...","seconds":N}. Anything else is
+            // ignored.
             var buffer = new byte[1024];
             try
             {
@@ -169,6 +192,9 @@ namespace SignalConvergence.Web
                 {
                     var result = await socket.ReceiveAsync(buffer, _lifetime.Token);
                     if (result.MessageType == WebSocketMessageType.Close) break;
+                    if (result.MessageType == WebSocketMessageType.Text
+                        && result.EndOfMessage && result.Count > 0)
+                        HandleCommand(buffer.AsSpan(0, result.Count));
                 }
             }
             catch (OperationCanceledException) { }
@@ -176,6 +202,37 @@ namespace SignalConvergence.Web
             finally
             {
                 _clients.TryRemove(id, out _);
+            }
+        }
+
+        /// <summary>
+        /// Parse and dispatch the single supported inbound command. Malformed
+        /// input is silently ignored — a browser must never be able to fault
+        /// the server. Seconds are clamped to a demo-safe range.
+        /// </summary>
+        private void HandleCommand(ReadOnlySpan<byte> payload)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(payload.ToArray());
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) return;
+                if (!root.TryGetProperty("cmd", out var cmd)
+                    || cmd.GetString() != "stall") return;
+                if (!root.TryGetProperty("indicator", out var indEl)) return;
+                var indicator = indEl.GetString();
+                if (string.IsNullOrWhiteSpace(indicator) || indicator.Length > 64) return;
+
+                var seconds = 30;
+                if (root.TryGetProperty("seconds", out var secEl)
+                    && secEl.ValueKind == JsonValueKind.Number)
+                    seconds = Math.Clamp(secEl.GetInt32(), 1, 120);
+
+                StallRequested?.Invoke(indicator, seconds);
+            }
+            catch (Exception)
+            {
+                // Ignore malformed commands entirely.
             }
         }
 

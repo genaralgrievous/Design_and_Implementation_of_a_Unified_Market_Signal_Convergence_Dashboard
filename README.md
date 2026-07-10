@@ -188,7 +188,39 @@ WebSocket every aggregation cycle: consensus under both weighting
 configurations (the H3 comparison, live), and per-indicator raw values in
 native units beside their normalized 0–100 contributions and decaying
 freshness factors (the H1 story, live). The browser performs no indicator
-math — it renders exactly what the C# `SignalAggregator` computed.
+math — it renders exactly what the C# `SignalAggregator` computed. Derived
+display metrics (weight shares, signed contributions, decay phase) are
+computed server-side in `Program.BuildFrame` from the engine's own
+per-indicator snapshot.
+
+What the page makes visible:
+
+- **Plain-language reading** — the 0–100 consensus on a labeled band ribbon
+  (thresholds 30/45/55/70, presentation-only), with a generated headline
+  naming the strongest positive and negative pulls (e.g. *"Lean bull — lifted
+  by Momentum, held back by VIX (stale)"*).
+- **Influence column** — each indicator's nominal (equal-weight) vs effective
+  (freshness-weighted) share of the consensus as paired bars: when a feed
+  goes stale, its effective share visibly drains to the fresh indicators.
+  This is the step-4 composition formula, live.
+- **Freshness clocks** — per-feed age readout and a decay track spanning
+  [0, 3.4 × cadence]: the marker crosses the 1×-cadence tick exactly when
+  linear decay begins and reaches the right edge at the 0.2 floor.
+- **Inversion trace** — VIX and P/E rows show a hollow ring at the
+  pre-inversion percentile mirrored around 50, making the semantic flip
+  geometrically obvious.
+- **Two-pane history chart** on one shared time axis: FW/EW consensus above,
+  zero-centered FW − EW divergence below, amber shading wherever a stale feed
+  was present, right-edge value chips, and a crosshair readout (hover, or
+  focus + arrow keys).
+- **Freeze & inspect** — Space (or the header button) freezes the display for
+  discussion while the engine keeps computing; frames keep buffering.
+- **Stream watchdog** — if frames stop arriving, the page dims itself and
+  says so, rather than letting frozen numbers impersonate live data.
+- **Demo fault injection** — an *"inject outage 30s"* button on each mock
+  cadenced feed (keys 1/2/3) suppresses its arrivals so freshness decays
+  through the real pipeline. Control channel only, honored solely for the
+  mock feeds — the aggregation engine is untouched and unaware.
 
 ### Run the test suite
 
