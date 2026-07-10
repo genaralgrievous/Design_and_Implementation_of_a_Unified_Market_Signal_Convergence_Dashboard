@@ -212,7 +212,9 @@ What the page makes visible:
 - **Two-pane history chart** on one shared time axis: FW/EW consensus above,
   zero-centered FW − EW divergence below, amber shading wherever a stale feed
   was present, right-edge value chips, and a crosshair readout (hover, or
-  focus + arrow keys).
+  focus + arrow keys). The server retains the last ~2 minutes of points and
+  replays them on connect, so a freshly opened page shows a full chart
+  immediately (and reconnect gaps are backfilled).
 - **Freeze & inspect** — Space (or the header button) freezes the display for
   discussion while the engine keeps computing; frames keep buffering.
 - **Stream watchdog** — if frames stop arriving, the page dims itself and

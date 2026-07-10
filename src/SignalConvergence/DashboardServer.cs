@@ -136,6 +136,18 @@ namespace SignalConvergence.Web
             }
 
             _lastFrameJson = json;
+
+            lock (_historyLock)
+            {
+                _history.Enqueue(new HistoryPoint(
+                    frame.TimestampUtc,
+                    frame.ConsensusFreshnessWeighted,
+                    frame.ConsensusEqualWeighted,
+                    frame.Divergence,
+                    frame.StaleCount));
+                while (_history.Count > HistoryCapacity) _history.Dequeue();
+            }
+
             if (_clients.IsEmpty) return;
 
             var bytes = Encoding.UTF8.GetBytes(json);
@@ -175,8 +187,24 @@ namespace SignalConvergence.Web
             var id = Guid.NewGuid();
             _clients[id] = socket;
 
-            // Replay the most recent frame so a fresh page shows data
-            // immediately instead of waiting for the next cycle.
+            // Bootstrap a fresh page: first the retained chart history (so the
+            // consensus chart is full the moment the page opens, instead of
+            // filling over two minutes), then the most recent full frame so
+            // the cards and table render immediately.
+            HistoryPoint[] snapshot;
+            lock (_historyLock) snapshot = _history.ToArray();
+            if (snapshot.Length > 0)
+            {
+                try
+                {
+                    var bundle = JsonSerializer.Serialize(
+                        new { type = "history", points = snapshot }, JsonOptions);
+                    await socket.SendAsync(Encoding.UTF8.GetBytes(bundle),
+                        WebSocketMessageType.Text, true, _lifetime.Token);
+                }
+                catch { /* client vanished between accept and first send */ }
+            }
+
             var last = _lastFrameJson;
             if (last is not null)
             {

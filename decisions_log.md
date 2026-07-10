@@ -351,3 +351,24 @@ validator (FW/EW adjacent CVD ΔE 80.9, all-pairs with the divergence navy
 live in the preview browser (outage countdown, share redistribution,
 crosshair/keyboard, freeze, watchdog banner, inversion mirror 100.0→0.0);
 38/38 tests pass.
+
+## 2026-07-10 — Server-side chart-history replay on connect
+
+**Chose:** `DashboardServer` retains the last 480 chart points (t, fw, ew,
+divergence, staleCount — the browser ring buffer's exact shape) and sends
+them as one `{type:"history"}` bundle to every new WebSocket connection,
+before the existing last-frame replay. The client rebuilds its ring from the
+bundle and dedupes the seam (the replayed frame duplicates the bundle tail).
+
+**Alternatives:** (a) Client-only buffering (status quo) — a freshly opened
+page starts with an empty chart and takes ~2 minutes to fill, which is dead
+air in a 10-minute defense demo, and a reconnect leaves a visible gap;
+(b) replaying all 480 retained frames as individual messages — 480 full DOM
+render passes on connect for no benefit.
+
+**Why:** The chart is the H3 exhibit; it should be full the moment the page
+opens. The buffer is bounded (480 points), lock-guarded (broadcast thread vs
+connection handshakes), and populated even with zero clients connected so
+the first viewer still gets history. Verified: fresh page load showed 73
+points spanning 20 s within a second of connect; zero duplicate and zero
+out-of-order timestamps at the seam; 38/38 tests pass.

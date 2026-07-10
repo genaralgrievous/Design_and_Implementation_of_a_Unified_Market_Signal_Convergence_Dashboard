@@ -57,10 +57,27 @@ function connect() {
     try { frame = JSON.parse(e.data); } catch { return; }
 
     lastFrameAt = Date.now();
+
+    // Server-side history replay: sent once per connection, before the first
+    // live frame, so the chart is full the moment the page opens (and any
+    // gap from a reconnect is backfilled from the server's buffer).
+    if (frame.type === "history" && Array.isArray(frame.points)) {
+      history.length = 0;
+      for (const p of frame.points) {
+        history.push({ t: Date.parse(p.t), fw: p.fw, ew: p.ew, delta: p.delta, stale: p.stale });
+      }
+      scheduleDraw();
+      return;
+    }
+
     latestFrame = frame;
 
+    const t = Date.parse(frame.timestampUtc);
+    // The replayed last frame duplicates the history bundle's tail — replace
+    // rather than double the point.
+    if (history.length && history[history.length - 1].t === t) history.pop();
     history.push({
-      t: Date.parse(frame.timestampUtc),
+      t,
       fw: frame.consensusFreshnessWeighted,
       ew: frame.consensusEqualWeighted,
       delta: frame.divergence,
