@@ -38,15 +38,21 @@ let hoverOffset = null;               // crosshair: data points from right edge
 /* ── WebSocket lifecycle ─────────────────────────────────── */
 
 function connect() {
-  ws = new WebSocket(`ws://${location.host}/ws`);
+  // Capture the socket locally: handlers must act on THEIR socket, not the
+  // shared `ws` binding, or a late error from an abandoned socket would
+  // close the live one and fork a second reconnect loop.
+  const sock = new WebSocket(`ws://${location.host}/ws`);
+  ws = sock;
 
-  ws.onopen = () => {
+  sock.onopen = () => {
+    if (ws !== sock) return;
     reconnectDelay = 500;
     reconnectAttempts = 0;
     setConnected(true);
   };
 
-  ws.onmessage = e => {
+  sock.onmessage = e => {
+    if (ws !== sock) return;
     let frame;
     try { frame = JSON.parse(e.data); } catch { return; }
 
@@ -70,14 +76,15 @@ function connect() {
     renderAll(frame);
   };
 
-  ws.onclose = () => {
+  sock.onclose = () => {
+    if (ws !== sock) return;   // an abandoned socket must not trigger reconnects
     setConnected(false);
     reconnectAttempts++;
     setTimeout(connect, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 2, 8000);   // backoff, cap 8s
   };
 
-  ws.onerror = () => ws.close();
+  sock.onerror = () => sock.close();
 }
 
 function setConnected(on) {
