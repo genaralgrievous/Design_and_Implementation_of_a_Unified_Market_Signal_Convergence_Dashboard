@@ -156,6 +156,20 @@ namespace SignalConvergence
         // so its marker touches the right edge at the instant the floor is hit.
         private const double DecaySpanCadences = 3.4;
 
+        // Display-side shadow of each indicator's rolling normalization window.
+        // The engine's RollingMinMaxNormalizer state is private to
+        // SignalAggregator and SignalConvergence.cs must stay untouched (its
+        // diff is the H2 evidence artifact), but BuildFrame sees the same raw
+        // values in the same order — one ConsensusDetailed pass fires exactly
+        // one BreakdownUpdated — so replaying them through an identical
+        // 50-sample window reproduces the engine's min/max. WindowValid
+        // asserts that per frame: the min/max are only shown when rescaling
+        // the raw value through them reproduces the engine's own normalized
+        // output, so the dashboard can never display window bounds the engine
+        // didn't actually use.
+        private const int NormalizerWindowSize = 50;   // mirrors RollingMinMaxNormalizer's default
+        private static readonly Dictionary<string, Queue<double>> RawWindows = new();
+
         private static DashboardFrame BuildFrame(
             string mode, string symbol, double price, string regime, ConsensusBreakdown b)
         {
@@ -190,6 +204,17 @@ namespace SignalConvergence
                 var outageMs = StallUntil.TryGetValue(s.Name, out var until)
                     ? Math.Max(0, (until - now).TotalMilliseconds) : 0;
 
+                if (!RawWindows.TryGetValue(s.Name, out var window))
+                    RawWindows[s.Name] = window = new Queue<double>();
+                window.Enqueue(s.Raw);
+                while (window.Count > NormalizerWindowSize) window.Dequeue();
+                var winMin = window.Min();
+                var winMax = window.Max();
+                var span = winMax - winMin;
+                var preInversion = isInverse ? 100 - s.Normalized : s.Normalized;
+                var rescaled = span < 1e-9 ? 50.0 : (s.Raw - winMin) / span * 100;
+                var windowValid = Math.Abs(rescaled - preInversion) < 0.01;
+
                 return new DashboardIndicator(
                     s.Name, s.Raw, s.Normalized, s.Freshness, s.Weight,
                     isInverse, cadenceMs,
@@ -197,7 +222,11 @@ namespace SignalConvergence
                     IsExtension: meta?.IsExtension ?? false,
                     // Snapshot Normalized is post-inversion; undo it for display
                     // so the semantic flip is visible (mirror around 50).
-                    NormalizedPreInversion: isInverse ? 100 - s.Normalized : s.Normalized,
+                    NormalizedPreInversion: preInversion,
+                    WindowMin: winMin,
+                    WindowMax: winMax,
+                    WindowCount: window.Count,
+                    WindowValid: windowValid,
                     ShareEqualWeighted: shareEw,
                     ShareFreshnessWeighted: fwFraction * 100,
                     // Signed pull on the FW consensus in points vs the 50-neutral

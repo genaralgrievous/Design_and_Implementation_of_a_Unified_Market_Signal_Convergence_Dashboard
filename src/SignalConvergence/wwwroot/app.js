@@ -170,7 +170,7 @@ function renderAll(frame) {
 
   $("mode").textContent = frame.mode;
   $("symbol").textContent = frame.symbol;
-  $("regime").textContent = frame.regime;
+  updateRegime(frame.regime);
   if (doDigits) $("price").textContent = fmtRaw(frame.price);
 
   const fw = frame.consensusFreshnessWeighted;
@@ -196,6 +196,42 @@ function renderAll(frame) {
   scheduleDraw();
 }
 
+/* ── Regime chip ─────────────────────────────────────────────
+ * The regime string comes from the server (RegimeLabel in Program.cs for
+ * simulated mode; "live" for the real feed, which is not classified).
+ * This map only supplies presentation: glyph, color class, and a one-line
+ * plain-language reading of what the label means. */
+const REGIMES = {
+  choppy:     { label: "≈ choppy",     cls: "choppy",
+                desc: "high-frequency oscillation, low directional conviction" },
+  trend_up:   { label: "▲ trend up",   cls: "up",
+                desc: "sustained upward drift dominates the noise" },
+  trend_down: { label: "▼ trend down", cls: "down",
+                desc: "sustained downward drift dominates the noise" },
+  volatile:   { label: "↕ volatile",   cls: "volatile",
+                desc: "wide swings — noise amplitude drowns any trend" },
+  live:       { label: "● live feed",  cls: "live",
+                desc: "real market data — regime not classified" },
+};
+
+let currentRegime = null;
+
+function updateRegime(regime) {
+  if (regime === currentRegime) return;
+  const info = REGIMES[regime] || { label: regime, cls: "choppy", desc: "" };
+  const el = $("regime");
+  el.textContent = info.label;
+  el.className = "regime-value " + info.cls;
+  $("regime-desc").textContent = info.desc;
+  if (currentRegime !== null) {          // pulse on change, not on first fill
+    const item = $("regime-item");
+    item.classList.remove("regime-flash");
+    void item.offsetWidth;               // restart the CSS animation
+    item.classList.add("regime-flash");
+  }
+  currentRegime = regime;
+}
+
 /* Band label with 2-point hysteresis: only switch bands once the score is
    at least 1 point clear of every threshold, so the label cannot flicker
    while the consensus sits on a boundary. Thresholds mirror FormatScore()
@@ -216,7 +252,7 @@ function updateBand(fw) {
     const nearest = Math.min(...BAND_THRESHOLDS.map(t => Math.abs(fw - t)));
     if (currentBand === null || nearest >= 1) currentBand = band;
   }
-  for (const el of document.querySelectorAll(".band-names span"))
+  for (const el of document.querySelectorAll(".band-names span, .band-seg"))
     el.classList.toggle("active", el.dataset.band === currentBand);
 }
 
@@ -273,6 +309,7 @@ function renderIndicators(indicators, doDigits) {
       refs = buildRow(ind);
       rowCache.set(ind.name, refs);
       tbody.appendChild(refs.row);
+      tbody.appendChild(refs.pipeRow);
     }
     if (ind.canStall) stallable.push(ind.name);
 
@@ -327,6 +364,7 @@ function renderIndicators(indicators, doDigits) {
       const pp = ind.shareFreshnessWeighted - ind.shareEqualWeighted;
       refs.infDelta.textContent =
         Math.abs(pp) >= 0.5 ? (pp > 0 ? "+" : "") + pp.toFixed(1) + " pp vs EW" : "";
+      if (refs.pipeOpen) updatePipe(refs, ind);
     }
   }
 
@@ -402,7 +440,15 @@ function buildRow(ind) {
     normPre.title = "Raw percentile before semantic inversion";
     normVals.appendChild(normPre);
   }
-  normCell.append(track, normVals);
+  const pipeBtn = document.createElement("button");
+  pipeBtn.type = "button";
+  pipeBtn.className = "pipe-btn";
+  pipeBtn.textContent = "math";
+  pipeBtn.setAttribute("aria-expanded", "false");
+  pipeBtn.title = "Show the normalization pipeline: raw value → rolling window "
+    + "min/max → 0–100 (H1). All numbers computed in the C# engine.";
+
+  normCell.append(track, normVals, pipeBtn);
   norm.appendChild(normCell);
 
   /* Freshness: pill + age clock + decay track + outage injection */
@@ -468,12 +514,153 @@ function buildRow(ind) {
   inf.appendChild(infCell);
 
   row.append(name, raw, norm, freshCell, inf);
-  return {
+
+  const pipe = buildPipeRow(ind);
+  const refs = {
     row, rawNum, normFill, normVal, normPre, ghost, connector,
     fresh, age, decayMarker, stallBtn,
     infEwFill: ewRow.fill, infEwVal: ewRow.v,
     infFwFill: fwRow.fill, infFwVal: fwRow.v, infDelta,
+    pipeRow: pipe.pipeRow, pipeRefs: pipe.refs, pipeOpen: false,
   };
+
+  pipeBtn.addEventListener("click", () => {
+    refs.pipeOpen = !refs.pipeOpen;
+    refs.pipeRow.hidden = !refs.pipeOpen;
+    pipeBtn.classList.toggle("open", refs.pipeOpen);
+    pipeBtn.setAttribute("aria-expanded", String(refs.pipeOpen));
+    if (refs.pipeOpen && latestFrame) {
+      const cur = latestFrame.indicators.find(i => i.name === ind.name);
+      if (cur) updatePipe(refs, cur);   // fill immediately, don't wait a frame
+    }
+  });
+
+  return refs;
+}
+
+/* ── Normalization pipeline row (H1 transparency) ────────────
+ *
+ * Expands under an indicator to show the actual math that turned the raw
+ * native-unit value into the 0–100 contribution:
+ *
+ *   raw → rolling window [min, max] → (raw − min)/(max − min) × 100
+ *       → (inverse indicators only) 100 − scaled
+ *
+ * The window bounds arrive from the server, which reconstructs them from
+ * the engine's own raw stream and sets windowValid only when rescaling
+ * through them reproduces the engine's normalized output exactly — so this
+ * row can never show bounds the engine didn't use. The browser substitutes
+ * and formats; it still computes nothing.
+ */
+
+function buildPipeRow(ind) {
+  const pipeRow = document.createElement("tr");
+  pipeRow.className = "pipe-row";
+  pipeRow.hidden = true;
+  const td = document.createElement("td");
+  td.colSpan = 5;
+
+  const pipe = document.createElement("div");
+  pipe.className = "pipe";
+
+  const step = (label) => {
+    const s = document.createElement("span");
+    s.className = "pipe-step";
+    const l = document.createElement("span");
+    l.className = "pipe-lbl";
+    l.textContent = label;
+    const body = document.createElement("span");
+    body.className = "pipe-body";
+    s.append(l, body);
+    return { s, body };
+  };
+  const arrow = () => {
+    const a = document.createElement("span");
+    a.className = "pipe-arrow";
+    a.textContent = "→";
+    return a;
+  };
+  const num = (cls) => {
+    const n = document.createElement("span");
+    n.className = "pipe-num" + (cls ? " " + cls : "");
+    return n;
+  };
+  const txt = t => document.createTextNode(t);
+
+  const refs = {};
+
+  const s1 = step("raw" + (ind.unit ? " (" + ind.unit + ")" : ""));
+  refs.raw = num();
+  s1.body.appendChild(refs.raw);
+
+  const s2 = step("rolling window");
+  refs.count = document.createElement("span");
+  refs.count.className = "pipe-count";
+  refs.min = num();
+  refs.max = num();
+  s2.body.append(txt("min "), refs.min, txt(" · max "), refs.max, refs.count);
+
+  const s3 = step("min–max rescale");
+  refs.scaled = num("strong");
+  refs.formula = document.createElement("span");
+  refs.formula.className = "pipe-sub";
+  s3.body.append(txt("(raw − min) ÷ (max − min) × 100 = "), refs.scaled, refs.formula);
+
+  pipe.append(s1.s, arrow(), s2.s, arrow(), s3.s);
+
+  if (ind.isInverse) {
+    const s4 = step("inverse flip");
+    refs.final = num("strong");
+    refs.invExpr = document.createElement("span");
+    s4.body.append(refs.invExpr, refs.final);
+    pipe.append(arrow(), s4.s);
+  }
+
+  refs.stale = document.createElement("div");
+  refs.stale.className = "pipe-stale";
+  refs.stale.hidden = true;
+  refs.stale.textContent = "window reconstruction out of sync this frame — bounds hidden, engine output unaffected";
+
+  const note = document.createElement("div");
+  note.className = "pipe-note";
+  note.textContent = "H1 mechanism: each indicator keeps its own 50-sample rolling window of raw "
+    + "values; min–max rescaling maps whatever native unit it speaks onto the shared 0–100 scale. "
+    + (ind.isInverse ? "Higher raw is bearish for this indicator, so the scale is flipped last. " : "")
+    + "Computed in the C# engine — the browser only substitutes the numbers.";
+
+  td.append(pipe, refs.stale, note);
+  pipeRow.appendChild(td);
+  return { pipeRow, refs };
+}
+
+function updatePipe(rowRefs, ind) {
+  const p = rowRefs.pipeRefs;
+
+  p.raw.textContent = fmtRaw(ind.raw);
+
+  if (!ind.windowValid) {
+    p.stale.hidden = false;
+    p.min.textContent = "—";
+    p.max.textContent = "—";
+    p.count.textContent = "";
+    p.formula.textContent = "";
+  } else {
+    p.stale.hidden = true;
+    p.min.textContent = fmtRaw(ind.windowMin);
+    p.max.textContent = fmtRaw(ind.windowMax);
+    p.count.textContent = " (last " + ind.windowCount + " samples)";
+    const span = ind.windowMax - ind.windowMin;
+    p.formula.textContent = span < 1e-9
+      ? "window is flat — engine defaults to 50"
+      : "= (" + fmtRaw(ind.raw) + " − " + fmtRaw(ind.windowMin) + ") ÷ ("
+        + fmtRaw(ind.windowMax) + " − " + fmtRaw(ind.windowMin) + ") × 100";
+  }
+
+  p.scaled.textContent = ind.normalizedPreInversion.toFixed(1);
+  if (p.final) {
+    p.invExpr.textContent = "100 − " + ind.normalizedPreInversion.toFixed(1) + " = ";
+    p.final.textContent = ind.normalized.toFixed(1);
+  }
 }
 
 /* ── Consensus history chart: two panes, one time axis ───── */
@@ -482,11 +669,13 @@ const canvas = $("chart");
 const ctx = canvas.getContext("2d");
 const crossChip = $("cross-chip");
 
+/* Series colors match the Python analysis figures (validated palette);
+   chart chrome (grid, axis ink) follows the editorial warm-neutral skin. */
 const FW_COLOR = "#185FA5";
 const EW_COLOR = "#D85A30";
 const DIV_COLOR = "#14213D";
-const GRID_COLOR = "#E8E5DD";
-const TEXT_COLOR = "#3D4F73";
+const GRID_COLOR = "#E7E0D4";
+const TEXT_COLOR = "#6E6459";
 const STALE_BAND = "rgba(185, 138, 27, 0.10)";
 const GOLD_FILL = "rgba(155, 131, 69, 0.10)";
 
@@ -633,7 +822,7 @@ function drawChart() {
   if (hoverOffset !== null) {
     const idx = Math.max(0, Math.min(view.length - 1, view.length - 1 - hoverOffset));
     const x = xAt(idx);
-    ctx.strokeStyle = "rgba(20, 33, 61, 0.45)";
+    ctx.strokeStyle = "rgba(38, 32, 25, 0.45)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x, topY);
@@ -685,7 +874,7 @@ function drawChip(x, y, chip) {
   ctx.stroke();
   ctx.fillStyle = chip.color;
   ctx.fillRect(x, y - h / 2, 3, h);
-  ctx.fillStyle = "#14213D";
+  ctx.fillStyle = "#262019";
   ctx.fillText(chip.label, x + 3 + padX, y + 3);
 }
 

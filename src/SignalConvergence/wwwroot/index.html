@@ -16,7 +16,11 @@
     <div class="session-block">
       <div class="session-item"><span class="lbl">mode</span><span id="mode">—</span></div>
       <div class="session-item"><span class="lbl">symbol</span><span id="symbol">—</span></div>
-      <div class="session-item"><span class="lbl">regime</span><span id="regime">—</span></div>
+      <div class="session-item regime-item" id="regime-item">
+        <span class="lbl">regime</span>
+        <span id="regime">—</span>
+        <span id="regime-desc" class="regime-desc"></span>
+      </div>
       <div class="session-item"><span class="lbl">price</span><span id="price">—</span></div>
       <button id="freeze-btn" type="button"
               title="Freeze the display for inspection (Space). The engine keeps computing and frames keep buffering.">freeze</button>
@@ -37,13 +41,21 @@
         <div class="card-label">Consensus — freshness-weighted</div>
         <div class="big-score" id="fw-score">—</div>
         <div class="headline" id="fw-headline">waiting for data…</div>
+        <div class="band-scale" aria-hidden="true">
+          <span class="end-l" style="left: 0">0</span>
+          <span style="left: 30%">30</span>
+          <span style="left: 45%">45</span>
+          <span style="left: 55%">55</span>
+          <span style="left: 70%">70</span>
+          <span class="end-r" style="left: 100%">100</span>
+        </div>
         <div class="band-ribbon" id="fw-ribbon"
-             title="The 0–100 consensus mapped to qualitative bands — presentation only, no role in the engine or the evaluation">
-          <div class="band-seg s1"></div>
-          <div class="band-seg s2"></div>
-          <div class="band-seg s3"></div>
-          <div class="band-seg s4"></div>
-          <div class="band-seg s5"></div>
+             title="The 0–100 consensus mapped to the engine's qualitative bands (thresholds 30 / 45 / 55 / 70, mirroring FormatScore in Program.cs) — presentation only, no role in the aggregation or the evaluation">
+          <div class="band-seg s1" data-band="Bearish"></div>
+          <div class="band-seg s2" data-band="Lean bear"></div>
+          <div class="band-seg s3" data-band="Neutral"></div>
+          <div class="band-seg s4" data-band="Lean bull"></div>
+          <div class="band-seg s5" data-band="Bullish"></div>
           <div class="band-marker" id="band-marker"></div>
         </div>
         <div class="band-names">
@@ -70,7 +82,7 @@
     <section class="indicators-panel">
       <div class="panel-header">
         <h2>Indicator strategies</h2>
-        <div class="panel-note">seven baseline indicators + one plugged-in extension (Stochastic, H2) · raw native units → normalized 0–100 (H1) · freshness decays past cadence</div>
+        <div class="panel-note">seven baseline indicators + one plugged-in extension (Stochastic, H2) · raw native units → normalized 0–100 (H1) · freshness decays past cadence · <em>math</em> expands a row's normalization pipeline</div>
       </div>
       <table id="indicator-table">
         <thead>

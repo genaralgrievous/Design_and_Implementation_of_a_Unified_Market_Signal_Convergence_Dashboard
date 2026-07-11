@@ -372,3 +372,109 @@ connection handshakes), and populated even with zero clients connected so
 the first viewer still gets history. Verified: fresh page load showed 73
 points spanning 20 s within a second of connect; zero duplicate and zero
 out-of-order timestamps at the seam; 38/38 tests pass.
+
+## 2026-07-11 — Normalization pipeline made inspectable ("math" row)
+
+**Context:** Reviewer feedback: the "normalized contribution" bar is a black
+box — RSI raw 41.69 → 41.6 looks like nothing happened, while MACD raw
+−0.058 → 80.9 is the actual H1 contribution (incompatible units on a shared
+scale). The step that does the work was invisible.
+
+**Chose:** A per-indicator expandable "math" row under the normalized-bar
+cell showing the live pipeline with substituted numbers:
+raw → rolling window [min, max] (last N samples) → (raw − min)/(max − min)
+× 100 = scaled → (inverse rows only) 100 − scaled = normalized. Flat windows
+display "window is flat — engine defaults to 50".
+
+**The window-bounds problem:** the engine's `RollingMinMaxNormalizer` state
+is private and `SignalConvergence.cs` must stay diff-clean (H2 evidence
+artifact). Instead of touching it, `Program.BuildFrame` replays the same raw
+stream through an identical 50-sample shadow window — sound because one
+`ConsensusDetailed` pass fires exactly one `BreakdownUpdated`, so both
+windows see identical values in identical order. Honesty guard: each frame
+carries `WindowValid`, true only when rescaling raw through the shadow
+bounds reproduces the engine's own normalized output to <0.01; the browser
+hides the bounds (with an explicit out-of-sync notice) whenever it is false,
+so the dashboard can never show window bounds the engine didn't use.
+
+**Alternatives rejected:** (a) exposing min/max from the engine — breaks the
+frozen-artifact constraint for a display concern; (b) hover tooltip — gated
+on pointer precision, useless on a projector; the expandable row persists on
+screen while presenting; (c) recomputing normalization in the browser —
+violates "the browser performs no indicator math".
+
+**Verified live:** all 8 indicators reported `WindowValid=true`; an
+independent rescale through the transmitted bounds matched the engine's
+normalized value exactly, including the edge cases (raw at window min → 0.0,
+flat VIX/P-E windows → 50). 38/38 tests pass.
+
+## 2026-07-11 — Editorial reskin (off-white / terracotta / Georgia)
+
+**Context:** Reviewer feedback: the dashboard chrome read as a dark-navy
+template while the stated document aesthetic is editorial — off-white,
+terracotta accents, serif headings. Apply the same taste to the dashboard.
+
+**Chose:** Light masthead-style header (paper background, 2px ink rule,
+Georgia serif title, italic serif subtitle), warm ink text palette
+(`#262019` / `#6E6459`) replacing navy, terracotta `#B0472B` (~5:1 on paper)
+as the single chrome accent — kicker labels, column headers, H2-extension
+tag, freeze button, "math" toggle. Serif italic for the headline, footer,
+and pipeline notes; monospaced tabular digits kept everywhere data is shown.
+Band ribbon re-tinted as a warm diverging scale (cool bearish → neutral →
+terracotta bullish). Influence bars now wear series identity (EW terracotta
+at 0.45 opacity vs FW blue) instead of gray-vs-blue.
+
+**Unchanged by design:** the data series palette (FW `#185FA5`, EW
+`#D85A30`, divergence `#14213D`) — it matches the Python analysis figures
+and passed the palette validator on 2026-07-10 on the same near-white chart
+surface; the reskin touches chrome only (grid/axis ink warmed to
+`#E7E0D4`/`#6E6459`). Status colors (fresh/aging/stale) untouched. The
+inverse tag went neutral ink so terracotta stays reserved for accents, not
+semantics that could be misread as the EW series.
+
+**Verified:** served page/CSS/JS confirmed to be the new skin; build clean;
+38/38 tests pass.
+
+## 2026-07-11 — Regime chip: colored label + visible one-line reading
+
+**Context:** Reviewer feedback: `REGIME: choppy` in the header was an
+unexplained token. Requested a colored visual and a one-line explanation,
+ideally noticeable when the regime shifts during a demo.
+
+**Chose:** Display-only. The server already streams the regime string
+(`RegimeLabel` in Program.cs: choppy / trend_up / trend_down / volatile;
+"live" in live mode — the real feed is not classified). A JS presentation
+map adds a glyph, a color class, and a one-line reading shown *below* the
+label (e.g. "▲ trend up — sustained upward drift dominates the noise"),
+always visible — no hover, per the standing projector rule. Colors follow
+market convention: green up, red down, amber volatile, ink choppy — reusing
+the status greens/reds is a deliberate trade-off; the directional glyph plus
+header context disambiguates, and green-up/red-down is a stronger prior
+than internal palette purity. On a regime change the chip pulses once
+(1.6s terracotta fade, CSS animation restarted from JS) so shifts register
+from across a room; the simulator re-rolls the regime every ~120 ticks, so
+this fires naturally during a demo.
+
+**Alternatives rejected:** hover tooltip (useless on a projector); a
+full-width regime banner (too heavy for a header fact); classifying the
+live feed's regime browser-side (browser computes nothing — the honest
+label for live mode is "not classified").
+
+## 2026-07-11 — Consensus band thresholds made numeric (engine's, not guessed)
+
+**Context:** Reviewer feedback: "Lean bear" had no visible boundaries, and
+suggested 20/40/60/80 bands. The engine's actual bands (`FormatScore` in
+Program.cs, mirrored by the ribbon segment widths and the JS hysteresis
+label since the ribbon was built) are **30 / 45 / 55 / 70**.
+
+**Chose:** Show the engine's real thresholds, not the reviewer's guessed
+round numbers — the dashboard must not display bands the engine doesn't
+use. Added a numeric scale row (0 · 30 · 45 · 55 · 70 · 100) aligned to the
+segment boundaries above the ribbon, and active-zone emphasis: the segment
+containing the consensus renders at full tint while the others recede to
+0.45 opacity, driven by the same hysteresis band label so it cannot flicker
+on a boundary. Ribbon tooltip now names the thresholds and their source.
+
+**Verified:** served HTML/CSS/JS carry the new markup; a 45-second WS
+capture streamed only known regime labels; sample FW 45.3 sits in the
+Neutral zone (≥45) as labeled. Build clean, 38/38 tests pass.

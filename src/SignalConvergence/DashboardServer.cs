@@ -45,6 +45,15 @@ namespace SignalConvergence.Web
         string Unit,
         bool IsExtension,
         double NormalizedPreInversion,
+        // Rolling normalization window bounds, reconstructed server-side from
+        // the engine's own raw stream (see Program.BuildFrame). WindowValid is
+        // the per-frame proof that rescaling Raw through [WindowMin, WindowMax]
+        // reproduces the engine's Normalized — the browser hides the pipeline
+        // math whenever it is false.
+        double WindowMin,
+        double WindowMax,
+        int WindowCount,
+        bool WindowValid,
         double ShareEqualWeighted,
         double ShareFreshnessWeighted,
         double Contribution,

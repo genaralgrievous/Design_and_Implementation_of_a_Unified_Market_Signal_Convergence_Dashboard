@@ -1,21 +1,24 @@
-/* Unified Signal Convergence dashboard — navy & gold thesis aesthetic.
-   Colors match the Python analysis figures:
-   FW #185FA5 · EW #D85A30 · text #14213D · grid #E8E5DD · gold #9B8345 */
+/* Unified Signal Convergence dashboard — editorial skin.
+   Off-white paper, warm ink, terracotta accents, Georgia serif for
+   headings; monospaced tabular digits for data. The chart SERIES colors
+   are unchanged and match the Python analysis figures:
+   FW #185FA5 · EW #D85A30 · divergence #14213D (validated palette). */
 
 :root {
-  --navy: #14213D;
-  --navy-deep: #0F2444;
-  --navy-soft: #3D4F73;
-  --gold: #9B8345;
+  --paper: #FAF6EF;
+  --paper-deep: #F4EDE1;
+  --card: #FFFDF9;
+  --ink: #262019;
+  --ink-soft: #6E6459;
+  --terra: #B0472B;
   --fw: #185FA5;
   --fw-soft: #B5D4F4;
   --ew: #D85A30;
-  --grid: #E8E5DD;
-  --paper: #FBFAF7;
-  --card: #FFFFFF;
+  --grid: #E7E0D4;
   --fresh: #2E7D4F;
   --aging: #B98A1B;
   --stale: #B3402A;
+  --serif: Georgia, "Times New Roman", serif;
   --sans: "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Mono", "Consolas", monospace;
 }
@@ -25,26 +28,37 @@
 body {
   font-family: var(--sans);
   background: var(--paper);
-  color: var(--navy);
+  color: var(--ink);
 }
 
-/* ── Header ─────────────────────────────────────────────── */
+/* ── Header: light editorial masthead ───────────────────────── */
 
 header {
-  background: var(--navy-deep);
-  color: #F5F2EA;
-  padding: 1.1rem 2rem;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 1.2rem 2rem 1rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.8rem;
-  border-bottom: 3px solid var(--gold);
+  border-bottom: 2px solid var(--ink);
 }
 
-h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: 0.02em; }
+h1 {
+  font-family: var(--serif);
+  font-size: 1.55rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
 
-.subtitle { font-size: 0.78rem; color: #A8B4CC; margin-top: 0.15rem; }
+.subtitle {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  margin-top: 0.2rem;
+}
 
 .session-block { display: flex; gap: 1.4rem; align-items: center; flex-wrap: wrap; }
 
@@ -52,28 +66,55 @@ h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: 0.02em; }
 
 .session-item .lbl {
   font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.12em;
-  color: var(--gold);
+  color: var(--terra);
 }
 
 .session-item span:last-child { font-family: var(--mono); font-size: 0.92rem; }
 
 .session-item.conn { flex-direction: row; gap: 0.45rem; align-items: center; }
 
+/* Regime chip: colored value with a directional glyph plus a visible
+   one-line reading — projector-friendly, no hover needed. Green/red keep
+   their universal market meaning (up/down); amber marks turbulence. */
+.regime-item {
+  max-width: 15rem; padding: 0.15rem 0.4rem; margin: -0.15rem -0.4rem;
+  border-radius: 4px;
+}
+/* No longer the item's :last-child (the desc line follows), so restate
+   the session-value type here. */
+#regime { font-family: var(--mono); font-size: 0.92rem; font-weight: 600; }
+.regime-value.up       { color: var(--fresh); }
+.regime-value.down     { color: var(--stale); }
+.regime-value.volatile { color: var(--aging); }
+.regime-value.choppy,
+.regime-value.live     { color: var(--ink); }
+
+.session-item .regime-desc {
+  font-family: var(--serif); font-style: italic; font-size: 0.62rem;
+  color: var(--ink-soft); text-align: right; line-height: 1.3; max-width: 14rem;
+}
+
+.regime-flash { animation: regime-pulse 1.6s ease-out; }
+@keyframes regime-pulse {
+  0%   { background: rgba(176, 71, 43, 0.22); }
+  100% { background: transparent; }
+}
+
 .dot {
   width: 9px; height: 9px; border-radius: 50%;
-  background: #6c6f75; display: inline-block;
+  background: #9a938a; display: inline-block;
 }
-.dot.on  { background: #3FBF6F; box-shadow: 0 0 6px #3FBF6F88; }
-.dot.off { background: var(--ew); }
+.dot.on  { background: #2E7D4F; box-shadow: 0 0 6px #2E7D4F66; }
+.dot.off { background: var(--stale); }
 
 #freeze-btn {
   font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.08em;
-  text-transform: uppercase; color: #F5F2EA; background: transparent;
-  border: 1px solid var(--gold); border-radius: 4px; padding: 0.3rem 0.7rem;
+  text-transform: uppercase; color: var(--terra); background: transparent;
+  border: 1px solid var(--terra); border-radius: 4px; padding: 0.3rem 0.7rem;
   cursor: pointer;
 }
-#freeze-btn:hover { background: rgba(155, 131, 69, 0.25); }
-body.frozen #freeze-btn { background: var(--gold); color: var(--navy-deep); }
+#freeze-btn:hover { background: rgba(176, 71, 43, 0.08); }
+body.frozen #freeze-btn { background: var(--terra); color: var(--paper); }
 
 /* ── Status banners ─────────────────────────────────────── */
 
@@ -81,7 +122,7 @@ body.frozen #freeze-btn { background: var(--gold); color: var(--navy-deep); }
   max-width: 1180px; margin: 0.9rem auto -0.4rem; padding: 0.45rem 1.2rem;
   font-family: var(--mono); font-size: 0.78rem; border-radius: 4px;
 }
-.banner.frozen { background: #F4EDDC; border: 1px solid var(--gold); color: #6B5A2A; }
+.banner.frozen { background: #F3EAD6; border: 1px solid var(--aging); color: #6B5A2A; }
 .banner.lost   { background: #F7E2DC; border: 1px solid var(--stale); color: #7A2A1C; }
 
 body.stream-lost main, body.stream-lost footer { opacity: 0.45; }
@@ -95,7 +136,7 @@ section {
   border: 1px solid var(--grid);
   border-radius: 6px;
   padding: 1.1rem 1.3rem;
-  box-shadow: 0 1px 3px rgba(20, 33, 61, 0.06);
+  box-shadow: 0 1px 3px rgba(38, 32, 25, 0.05);
 }
 
 .panel-header {
@@ -103,9 +144,9 @@ section {
   flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.8rem;
 }
 
-h2 { font-size: 0.95rem; font-weight: 600; letter-spacing: 0.02em; }
+h2 { font-family: var(--serif); font-size: 1.05rem; font-weight: 700; letter-spacing: 0.01em; }
 
-.panel-note { font-size: 0.72rem; color: var(--navy-soft); }
+.panel-note { font-size: 0.72rem; color: var(--ink-soft); }
 
 /* ── Consensus cards ────────────────────────────────────── */
 
@@ -113,22 +154,22 @@ h2 { font-size: 0.95rem; font-weight: 600; letter-spacing: 0.02em; }
 
 .consensus-card {
   background: var(--card); border: 1px solid var(--grid); border-radius: 6px;
-  padding: 1rem 1.2rem; box-shadow: 0 1px 3px rgba(20, 33, 61, 0.06);
+  padding: 1rem 1.2rem; box-shadow: 0 1px 3px rgba(38, 32, 25, 0.05);
 }
 
 .consensus-card.primary { border-top: 3px solid var(--fw); }
 
 .card-label {
   font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.1em;
-  color: var(--navy-soft); margin-bottom: 0.4rem;
+  color: var(--terra); margin-bottom: 0.4rem;
 }
 
 .big-score { font-family: var(--mono); font-size: 2.6rem; font-weight: 600; color: var(--fw); line-height: 1.1; }
 .big-score.secondary { color: var(--ew); }
-.big-score.delta { color: var(--navy); }
+.big-score.delta { color: var(--ink); }
 .big-score.delta.notable { font-weight: 700; }
 
-.score-label { font-size: 0.78rem; color: var(--navy-soft); margin: 0.25rem 0 0.6rem; }
+.score-label { font-size: 0.78rem; color: var(--ink-soft); margin: 0.25rem 0 0.6rem; }
 
 .score-bar { height: 8px; background: var(--grid); border-radius: 4px; overflow: hidden; }
 .score-bar-fill { height: 100%; width: 0; background: var(--fw); border-radius: 4px; transition: width 0.25s ease; }
@@ -136,39 +177,55 @@ h2 { font-size: 0.95rem; font-weight: 600; letter-spacing: 0.02em; }
 
 /* Plain-language headline under the FW score */
 .headline {
-  font-size: 0.8rem; color: var(--navy); margin: 0.25rem 0 0.7rem;
-  min-height: 1.05rem;
+  font-family: var(--serif); font-style: italic;
+  font-size: 0.84rem; color: var(--ink); margin: 0.25rem 0 0.7rem;
+  min-height: 1.1rem;
 }
 
 /* Band ribbon: the 0–100 scale as five labeled qualitative segments.
-   Muted diverging tints — navy side bearish, gold side bullish, neutral
-   center — with 2px surface gaps between segments. */
+   Muted diverging tints — cool side bearish, terracotta side bullish,
+   neutral center — with 2px surface gaps between segments. Segment widths
+   ARE the engine's thresholds (30 / 45 / 55 / 70, FormatScore in
+   Program.cs); the scale row above makes them numeric. */
+.band-scale { position: relative; height: 0.75rem; margin-bottom: 2px; }
+.band-scale span {
+  position: absolute; transform: translateX(-50%);
+  font-family: var(--mono); font-size: 0.58rem; color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.band-scale span.end-l { transform: none; }
+.band-scale span.end-r { transform: translateX(-100%); }
+
 .band-ribbon {
   position: relative; display: flex; gap: 2px; height: 12px;
   border-radius: 4px; overflow: hidden;
 }
-.band-seg.s1 { flex-basis: 30%; background: #CBD3E4; }
-.band-seg.s2 { flex-basis: 15%; background: #DFE4EE; }
-.band-seg.s3 { flex-basis: 10%; background: #EDEBE3; }
-.band-seg.s4 { flex-basis: 15%; background: #EAE3CF; }
-.band-seg.s5 { flex-basis: 30%; background: #DCD0AC; }
+/* Inactive zones recede so the zone the consensus sits in reads at a
+   glance; the active class follows the hysteresis band label. */
+.band-seg { opacity: 0.45; transition: opacity 0.25s ease; }
+.band-seg.active { opacity: 1; }
+.band-seg.s1 { flex-basis: 30%; background: #C7D1DF; }
+.band-seg.s2 { flex-basis: 15%; background: #DCE2EA; }
+.band-seg.s3 { flex-basis: 10%; background: #ECE7DC; }
+.band-seg.s4 { flex-basis: 15%; background: #F0DECE; }
+.band-seg.s5 { flex-basis: 30%; background: #E2C3A9; }
 
 .band-marker {
   position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px;
-  background: var(--navy); transition: left 0.2s linear;
+  background: var(--ink); transition: left 0.2s linear;
 }
 
 .band-names { display: flex; gap: 2px; margin-top: 0.25rem; }
 .band-names span {
   font-size: 0.58rem; letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--navy-soft); text-align: center; opacity: 0.65;
+  color: var(--ink-soft); text-align: center; opacity: 0.65;
 }
 .band-names .s1 { flex-basis: 30%; }
 .band-names .s2 { flex-basis: 15%; }
 .band-names .s3 { flex-basis: 10%; }
 .band-names .s4 { flex-basis: 15%; }
 .band-names .s5 { flex-basis: 30%; }
-.band-names span.active { opacity: 1; font-weight: 700; color: var(--navy); }
+.band-names span.active { opacity: 1; font-weight: 700; color: var(--ink); }
 
 /* ── Indicator table ────────────────────────────────────── */
 
@@ -176,35 +233,36 @@ table { width: 100%; border-collapse: collapse; }
 
 th {
   font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.1em;
-  color: var(--gold); text-align: left; padding: 0.35rem 0.6rem;
+  color: var(--terra); text-align: left; padding: 0.35rem 0.6rem;
   border-bottom: 1px solid var(--grid);
 }
 
 td { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--grid); font-size: 0.86rem; vertical-align: middle; }
 
-tr:last-child td { border-bottom: none; }
+/* Last indicator row + its (usually hidden) pipeline row. */
+tbody tr:nth-last-child(-n+2) td { border-bottom: none; }
 
-tr.ext-row td:first-child { border-left: 3px solid var(--gold); }
+tr.ext-row td:first-child { border-left: 3px solid var(--terra); }
 
 .ind-name { font-weight: 600; }
 
-.ind-meta { font-size: 0.68rem; color: var(--navy-soft); font-family: var(--mono); }
+.ind-meta { font-size: 0.68rem; color: var(--ink-soft); font-family: var(--mono); }
 
 .inverse-tag {
   display: inline-block; font-size: 0.62rem; font-family: var(--mono);
-  color: var(--ew); border: 1px solid var(--ew); border-radius: 3px;
+  color: var(--ink-soft); border: 1px solid var(--ink-soft); border-radius: 3px;
   padding: 0 0.25rem; margin-left: 0.4rem; vertical-align: middle;
 }
 
 .ext-tag {
   display: inline-block; font-size: 0.62rem; font-family: var(--mono);
-  color: var(--gold); border: 1px solid var(--gold); border-radius: 3px;
+  color: var(--terra); border: 1px solid var(--terra); border-radius: 3px;
   padding: 0 0.25rem; margin-left: 0.4rem; vertical-align: middle;
 }
 
 /* Raw values are thesis evidence, not the reading — de-emphasized. */
 .col-raw, td.raw { text-align: right; white-space: nowrap; }
-td.raw { font-family: var(--mono); font-size: 0.76rem; color: var(--navy-soft); font-variant-numeric: tabular-nums; }
+td.raw { font-family: var(--mono); font-size: 0.76rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .raw-unit { font-size: 0.62rem; margin-left: 0.2rem; opacity: 0.75; }
 
 .norm-cell { display: flex; align-items: center; gap: 0.6rem; }
@@ -213,7 +271,7 @@ td.raw { font-family: var(--mono); font-size: 0.76rem; color: var(--navy-soft); 
 
 .norm-track::after {  /* midline at 50 */
   content: ""; position: absolute; left: 50%; top: 0; bottom: 0;
-  width: 1px; background: rgba(20, 33, 61, 0.25);
+  width: 1px; background: rgba(38, 32, 25, 0.25);
 }
 
 .norm-fill { height: 100%; width: 0; background: var(--fw-soft); border-left: 3px solid var(--fw); border-radius: 6px 0 0 6px; transition: width 0.25s ease; }
@@ -224,18 +282,69 @@ td.raw { font-family: var(--mono); font-size: 0.76rem; color: var(--navy-soft); 
 .norm-ghost {
   position: absolute; top: 50%; width: 10px; height: 10px;
   margin: -5px 0 0 -5px; border-radius: 50%;
-  border: 2px solid var(--navy-soft); background: var(--card);
+  border: 2px solid var(--ink-soft); background: var(--card);
   transition: left 0.25s ease; z-index: 1;
 }
 .norm-connector {
   position: absolute; top: 50%; height: 0;
-  border-top: 1px dashed rgba(61, 79, 115, 0.55);
+  border-top: 1px dashed rgba(110, 100, 89, 0.55);
   transition: left 0.25s ease, width 0.25s ease;
 }
 
 .norm-vals { width: 3.6rem; text-align: right; }
 .norm-val { font-family: var(--mono); display: block; }
-.norm-pre { font-family: var(--mono); font-size: 0.62rem; color: var(--navy-soft); display: block; }
+.norm-pre { font-family: var(--mono); font-size: 0.62rem; color: var(--ink-soft); display: block; }
+
+/* ── Normalization pipeline row (H1 transparency) ───────── */
+
+.pipe-btn {
+  font-family: var(--mono); font-size: 0.62rem; color: var(--ink-soft);
+  background: none; border: 1px solid var(--grid); border-radius: 3px;
+  padding: 0.08rem 0.4rem; cursor: pointer; flex: none;
+}
+.pipe-btn::before { content: "▸ "; font-size: 0.55rem; }
+.pipe-btn.open::before { content: "▾ "; }
+.pipe-btn:hover, .pipe-btn.open { border-color: var(--terra); color: var(--terra); }
+
+.pipe-row td {
+  background: var(--paper-deep);
+  padding: 0.6rem 0.9rem 0.65rem;
+  border-bottom: 1px solid var(--grid);
+}
+
+.pipe {
+  display: flex; flex-wrap: wrap; align-items: center;
+  column-gap: 0.7rem; row-gap: 0.45rem;
+}
+
+.pipe-step { display: inline-flex; flex-direction: column; gap: 2px; }
+
+.pipe-lbl {
+  font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--terra);
+}
+
+.pipe-body {
+  font-family: var(--mono); font-size: 0.78rem; color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.pipe-arrow { color: var(--ink-soft); font-size: 0.95rem; }
+
+.pipe-num { font-variant-numeric: tabular-nums; }
+.pipe-num.strong { font-weight: 700; }
+
+.pipe-sub { display: block; font-size: 0.64rem; color: var(--ink-soft); margin-top: 1px; }
+
+.pipe-count { font-size: 0.64rem; color: var(--ink-soft); }
+
+.pipe-stale { font-family: var(--mono); font-size: 0.68rem; color: var(--stale); margin-top: 0.35rem; }
+
+.pipe-note {
+  font-family: var(--serif); font-style: italic;
+  font-size: 0.73rem; color: var(--ink-soft);
+  margin-top: 0.45rem; max-width: 72ch;
+}
 
 /* ── Freshness cell ─────────────────────────────────────── */
 
@@ -249,7 +358,7 @@ td.raw { font-family: var(--mono); font-size: 0.76rem; color: var(--navy-soft); 
 .fresh-pill.aging { background: var(--aging); }
 .fresh-pill.stale { background: var(--stale); }
 
-.fresh-age { font-family: var(--mono); font-size: 0.64rem; color: var(--navy-soft); }
+.fresh-age { font-family: var(--mono); font-size: 0.64rem; color: var(--ink-soft); }
 
 /* Decay track spans [0, 3.4 × cadence] — freshness is pinned at 1.0 left of
    the tick (1 × cadence), decays linearly after it, and hits the 0.2 floor
@@ -260,23 +369,24 @@ td.raw { font-family: var(--mono); font-size: 0.76rem; color: var(--navy-soft); 
 }
 .decay-tick {
   position: absolute; left: 29.4%; top: -2px; bottom: -2px; width: 1px;
-  background: rgba(20, 33, 61, 0.4);
+  background: rgba(38, 32, 25, 0.4);
 }
 .decay-marker {
   position: absolute; top: -2px; width: 9px; height: 9px; margin-left: -4.5px;
-  border-radius: 50%; background: var(--navy-soft);
+  border-radius: 50%; background: var(--ink-soft);
   border: 2px solid var(--card); transition: left 0.2s linear;
 }
 
 .stall-btn {
-  font-family: var(--mono); font-size: 0.62rem; color: var(--navy-soft);
+  font-family: var(--mono); font-size: 0.62rem; color: var(--ink-soft);
   background: none; border: 1px solid var(--grid); border-radius: 3px;
   padding: 0.05rem 0.35rem; cursor: pointer;
 }
 .stall-btn:hover:not(:disabled) { border-color: var(--stale); color: var(--stale); }
 .stall-btn:disabled { cursor: default; color: var(--stale); border-color: transparent; padding-left: 0; }
 
-/* ── Influence cell: nominal (EW) vs effective (FW) weight share ── */
+/* ── Influence cell: nominal (EW) vs effective (FW) weight share ──
+   Bars wear the series identity: FW blue, EW terracotta (muted). */
 
 .col-inf { min-width: 180px; }
 
@@ -286,18 +396,18 @@ td.raw { font-family: var(--mono); font-size: 0.76rem; color: var(--navy-soft); 
 
 .inf-key {
   font-family: var(--mono); font-size: 0.58rem; text-transform: uppercase;
-  color: var(--navy-soft); width: 1.3rem; flex: none;
+  color: var(--ink-soft); width: 1.3rem; flex: none;
 }
 
 .inf-track { flex: 1; height: 7px; background: var(--grid); border-radius: 4px; overflow: hidden; }
 
 .inf-fill { height: 100%; width: 0; border-radius: 4px; transition: width 0.15s linear; }
-.inf-fill.ew { background: var(--navy-soft); opacity: 0.5; }
+.inf-fill.ew { background: var(--ew); opacity: 0.45; }
 .inf-fill.fw { background: var(--fw); }
 
 .inf-val { font-family: var(--mono); font-size: 0.7rem; width: 3.1rem; text-align: right; flex: none; font-variant-numeric: tabular-nums; }
 
-.inf-delta { font-family: var(--mono); font-size: 0.62rem; color: var(--navy-soft); text-align: right; min-height: 0.75rem; }
+.inf-delta { font-family: var(--mono); font-size: 0.62rem; color: var(--ink-soft); text-align: right; min-height: 0.75rem; }
 
 /* ── Chart ──────────────────────────────────────────────── */
 
@@ -310,24 +420,24 @@ td.raw { font-family: var(--mono); font-size: 0.76rem; color: var(--navy-soft); 
 #cross-chip {
   position: absolute; top: 6px; pointer-events: none; z-index: 5;
   background: var(--card); border: 1px solid var(--grid); border-radius: 4px;
-  box-shadow: 0 2px 6px rgba(20, 33, 61, 0.12);
+  box-shadow: 0 2px 6px rgba(38, 32, 25, 0.12);
   padding: 0.3rem 0.55rem; font-family: var(--mono); font-size: 0.7rem;
-  color: var(--navy); white-space: nowrap;
+  color: var(--ink); white-space: nowrap;
 }
 #cross-chip .key {
   display: inline-block; width: 9px; height: 3px; border-radius: 1px;
   vertical-align: middle; margin-right: 0.25rem;
 }
-#cross-chip .sep { color: var(--navy-soft); margin: 0 0.35rem; }
+#cross-chip .sep { color: var(--ink-soft); margin: 0 0.35rem; }
 
-.legend { display: flex; gap: 1.2rem; font-size: 0.75rem; color: var(--navy-soft); flex-wrap: wrap; }
+.legend { display: flex; gap: 1.2rem; font-size: 0.75rem; color: var(--ink-soft); flex-wrap: wrap; }
 
 .legend-item { display: flex; align-items: center; gap: 0.35rem; }
 
 .swatch { width: 14px; height: 3px; display: inline-block; border-radius: 2px; }
 .swatch.fw { background: var(--fw); }
 .swatch.ew { background: var(--ew); }
-.swatch.div { background: var(--navy); }
+.swatch.div { background: #14213D; }
 .swatch.stale-band { background: var(--aging); opacity: 0.3; height: 10px; }
 
 .chart-note { margin-top: 0.5rem; }
@@ -336,7 +446,8 @@ td.raw { font-family: var(--mono); font-size: 0.76rem; color: var(--navy-soft); 
 
 footer {
   max-width: 1180px; margin: 0 auto 1.6rem; padding: 0 1.2rem;
-  font-size: 0.72rem; color: var(--navy-soft); font-style: italic;
+  font-family: var(--serif);
+  font-size: 0.74rem; color: var(--ink-soft); font-style: italic;
 }
 
 @media (max-width: 860px) {
