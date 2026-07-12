@@ -1,4 +1,23 @@
 {
+  "schema_version": "2.0",
+  "generated_at_utc": "2026-07-11T21:38:45.286276+00:00",
+  "pre_registered_protocol": {
+    "h1_max_min_stddev_ratio_threshold": 3.0,
+    "h3_stddev_ratio_threshold": 1.05,
+    "min_runs_for_verdict": 5,
+    "h2_criterion": "empty git diff on the aggregation engine (SignalConvergence.cs) after registering a novel indicator at the composition root",
+    "source": "committed before data generation (README, thesis \u00a74.1; PreRegisteredProtocol in EvaluationLogger.cs); carried by each run's .meta.json sidecar and cross-checked at load time"
+  },
+  "runs": [
+    {
+      "file": "run_h2_seed42.csv",
+      "metadata_source": "csv_trailer (legacy artifact)",
+      "run_id": "seed42_ticks3000",
+      "seed": 42,
+      "started_at_utc": "2026-07-03T19:30:01.1743245Z",
+      "tick_count": 3000
+    }
+  ],
   "input_files": [
     "run_h2_seed42.csv"
   ],
@@ -41,7 +60,9 @@
       "stoch"
     ],
     "supported_by_data": true,
-    "verdict": "H2 evidence requires version-control diff of SignalAggregator.cs before and after adding a new indicator. The pipeline can confirm the evaluation data includes 1 novel indicator(s) beyond the original seven, which is necessary but not sufficient evidence \u2014 the diff inspection itself is documented in the thesis evaluation chapter, Section 4.3."
+    "verdict": "H2 evidence requires version-control diff of SignalAggregator.cs before and after adding a new indicator. The pipeline can confirm the evaluation data includes 1 novel indicator(s) beyond the original seven, which is necessary but not sufficient evidence \u2014 the diff inspection itself is documented in the thesis evaluation chapter, Section 4.3.",
+    "pre_registered_criterion": "empty git diff on the aggregation engine (SignalConvergence.cs) after registering a novel indicator at the composition root",
+    "evidence_document": "docs/H2_Evidence.md"
   },
   "H3": {
     "hypothesis": "H3 \u2014 Composition Stability",

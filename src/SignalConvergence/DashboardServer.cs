@@ -7,6 +7,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -62,6 +63,63 @@ namespace SignalConvergence.Web
         double ForcedOutageMsRemaining,
         bool CanStall);
 
+    /// <summary>Compact chart point retained for history replay: matches the
+    /// browser's ring-buffer shape {t, fw, ew, delta, stale} exactly.</summary>
+    internal readonly record struct HistoryPoint(
+        DateTime T, double Fw, double Ew, double Delta, int Stale);
+
+    /// <summary>
+    /// Fixed-capacity ring of recent chart points — the dashboard's in-memory
+    /// hot tier. One writer (the broadcast path, every aggregation cycle)
+    /// appends without ever taking a lock or blocking on readers; occasional
+    /// concurrent readers (connection bootstraps) take a consistent snapshot
+    /// via sequence validation and retry if a write overlapped the copy.
+    /// The version counter is odd while a write is in flight (seqlock):
+    /// writers pay two interlocked increments per append and can never be
+    /// stalled by a reader; readers pay retries, which at one write per
+    /// 250 ms effectively never happen.
+    /// </summary>
+    internal sealed class HistoryRing
+    {
+        private readonly HistoryPoint[] _slots;
+        private int _next;      // next write index
+        private int _count;
+        private long _version;  // odd = write in progress (seqlock)
+
+        public HistoryRing(int capacity) => _slots = new HistoryPoint[capacity];
+
+        /// <summary>Single-writer append. Never blocks, never allocates.</summary>
+        public void Append(in HistoryPoint point)
+        {
+            Interlocked.Increment(ref _version);   // odd: full fence, slot
+            _slots[_next] = point;                 // store cannot float above
+            _next = (_next + 1) % _slots.Length;
+            if (_count < _slots.Length) _count++;
+            Interlocked.Increment(ref _version);   // even: write settled
+        }
+
+        /// <summary>Consistent oldest-first snapshot for reconnect backfill.</summary>
+        public HistoryPoint[] Snapshot()
+        {
+            while (true)
+            {
+                var v1 = Interlocked.Read(ref _version);
+                if ((v1 & 1) != 0) { Thread.Yield(); continue; }   // mid-write
+
+                var count = _count;
+                var next = _next;
+                var result = new HistoryPoint[count];
+                var start = (next - count + _slots.Length) % _slots.Length;
+                for (int i = 0; i < count; i++)
+                    result[i] = _slots[(start + i) % _slots.Length];
+
+                Thread.MemoryBarrier();   // copy must complete before revalidation
+                if (Interlocked.Read(ref _version) == v1) return result;
+                // A write raced the copy — retry; the next attempt wins.
+            }
+        }
+    }
+
     /// <summary>
     /// Minimal web host for the live dashboard (--web flag). Serves the static
     /// page from wwwroot and pushes each aggregation cycle as JSON to every
@@ -71,6 +129,15 @@ namespace SignalConvergence.Web
     /// dashboard is evidence for the thesis demo, not a product. The browser
     /// only *renders* what the C# engine computed; none of the indicator or
     /// aggregation math is reimplemented in JavaScript.
+    ///
+    /// Delivery model (mirrors the ingestion boundary in DataAcquisition.cs):
+    /// Broadcast never sends — it appends one point to the lock-free history
+    /// ring and TryWrites the serialized frame into each client's bounded
+    /// FIFO outbox. One writer task per client drains its outbox serially, so
+    /// each socket has exactly one outstanding SendAsync by construction, and
+    /// a slow or stalled browser sheds its own oldest frames (observable via
+    /// ShedFrameCount) instead of stalling the engine loop, other clients, or
+    /// being disconnected mid-hiccup.
     /// </summary>
     public sealed class DashboardServer : IAsyncDisposable
     {
@@ -79,19 +146,44 @@ namespace SignalConvergence.Web
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
         };
 
-        /// <summary>Compact chart point retained for history replay: matches the
-        /// browser's ring-buffer shape {t, fw, ew, delta, stale} exactly.</summary>
-        private readonly record struct HistoryPoint(
-            DateTime T, double Fw, double Ew, double Delta, int Stale);
-
         private const int HistoryCapacity = 480;   // mirrors the client's MAX_POINTS
 
+        // ~64 s of frames at 4 Hz. A client that falls further behind than
+        // this sheds its own oldest frames (DropOldest) rather than growing
+        // server memory or stalling the broadcast path.
+        private const int OutboxCapacity = 256;
+
+        /// <summary>Per-client delivery state: the socket plus its bounded
+        /// FIFO outbox and the single writer task that drains it.</summary>
+        private sealed class ClientConnection
+        {
+            public readonly WebSocket Socket;
+            public readonly Channel<byte[]> Outbox;
+            public Task Writer = Task.CompletedTask;
+
+            public ClientConnection(WebSocket socket, Action<byte[]> onShed)
+            {
+                Socket = socket;
+                Outbox = Channel.CreateBounded<byte[]>(
+                    new BoundedChannelOptions(OutboxCapacity)
+                    {
+                        SingleReader = true,
+                        FullMode = BoundedChannelFullMode.DropOldest,
+                    },
+                    onShed);
+            }
+        }
+
         private readonly WebApplication _app;
-        private readonly ConcurrentDictionary<Guid, WebSocket> _clients = new();
+        private readonly ConcurrentDictionary<Guid, ClientConnection> _clients = new();
         private readonly CancellationTokenSource _lifetime = new();
         private volatile string? _lastFrameJson;   // replayed to newly connected clients
-        private readonly Queue<HistoryPoint> _history = new();
-        private readonly object _historyLock = new();
+        private readonly HistoryRing _history = new(HistoryCapacity);
+        private long _shedFrameCount;
+
+        /// <summary>Frames shed from slow clients' outboxes (oldest-first),
+        /// totaled across all clients. Zero unless a browser stalls.</summary>
+        public long ShedFrameCount => Interlocked.Read(ref _shedFrameCount);
 
         /// <summary>
         /// The one inbound command the dashboard accepts: a request to stall a
@@ -128,9 +220,11 @@ namespace SignalConvergence.Web
         public Task StartAsync() => _app.StartAsync(_lifetime.Token);
 
         /// <summary>
-        /// Serialize one aggregation cycle and push it to all connected
-        /// clients. Fire-and-forget per client; dead sockets are dropped.
-        /// Called from the aggregation path, so it must never block or throw.
+        /// Record one aggregation cycle and hand it to every client's outbox.
+        /// Called from the aggregation path, so it must never block or throw:
+        /// the history append is lock-free, and TryWrite on a full outbox
+        /// sheds that client's oldest frame instead of waiting. Actual socket
+        /// sends happen on the per-client writer tasks.
         /// </summary>
         public void Broadcast(DashboardFrame frame)
         {
@@ -146,39 +240,44 @@ namespace SignalConvergence.Web
 
             _lastFrameJson = json;
 
-            lock (_historyLock)
-            {
-                _history.Enqueue(new HistoryPoint(
-                    frame.TimestampUtc,
-                    frame.ConsensusFreshnessWeighted,
-                    frame.ConsensusEqualWeighted,
-                    frame.Divergence,
-                    frame.StaleCount));
-                while (_history.Count > HistoryCapacity) _history.Dequeue();
-            }
+            // Append to history BEFORE fanning out: a client registered at any
+            // moment either receives this frame or finds its point already in
+            // the snapshot it bootstraps from — never neither (no gap).
+            _history.Append(new HistoryPoint(
+                frame.TimestampUtc,
+                frame.ConsensusFreshnessWeighted,
+                frame.ConsensusEqualWeighted,
+                frame.Divergence,
+                frame.StaleCount));
 
             if (_clients.IsEmpty) return;
 
             var bytes = Encoding.UTF8.GetBytes(json);
-            foreach (var (id, socket) in _clients)
-            {
-                if (socket.State != WebSocketState.Open)
-                {
-                    _clients.TryRemove(id, out _);
-                    continue;
-                }
-                _ = SendSafeAsync(id, socket, bytes);
-            }
+            foreach (var (_, conn) in _clients)
+                conn.Outbox.Writer.TryWrite(bytes);
         }
 
-        private async Task SendSafeAsync(Guid id, WebSocket socket, byte[] payload)
+        /// <summary>
+        /// The one place a client's socket is written: drains that client's
+        /// outbox serially, so ordering is FIFO and there is never more than
+        /// one outstanding SendAsync per socket. A send failure ends the loop;
+        /// cleanup is idempotent with the receive side's.
+        /// </summary>
+        private async Task WriteLoopAsync(Guid id, ClientConnection conn)
         {
             try
             {
-                await socket.SendAsync(payload, WebSocketMessageType.Text,
-                    endOfMessage: true, _lifetime.Token);
+                await foreach (var payload in
+                    conn.Outbox.Reader.ReadAllAsync(_lifetime.Token))
+                {
+                    await conn.Socket.SendAsync(payload, WebSocketMessageType.Text,
+                        endOfMessage: true, _lifetime.Token);
+                }
             }
-            catch
+            catch (OperationCanceledException) { }
+            catch (WebSocketException) { }
+            catch (ObjectDisposedException) { }
+            finally
             {
                 _clients.TryRemove(id, out _);
             }
@@ -194,36 +293,42 @@ namespace SignalConvergence.Web
 
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             var id = Guid.NewGuid();
-            _clients[id] = socket;
+            var conn = new ClientConnection(socket,
+                _ => Interlocked.Increment(ref _shedFrameCount));
+            conn.Writer = WriteLoopAsync(id, conn);
 
-            // Bootstrap a fresh page: first the retained chart history (so the
-            // consensus chart is full the moment the page opens, instead of
-            // filling over two minutes), then the most recent full frame so
-            // the cards and table render immediately.
-            HistoryPoint[] snapshot;
-            lock (_historyLock) snapshot = _history.ToArray();
+            // Register BEFORE bootstrapping, then snapshot. Everything —
+            // backfill and live frames alike — flows through the same FIFO
+            // outbox drained by one writer task, so the old concurrent-send
+            // race (broadcast racing the history send on the same socket) is
+            // impossible by construction. Ordering note: a frame broadcast in
+            // the instant between registration and the snapshot lands BEFORE
+            // the history bundle, and its point is also IN the bundle (history
+            // is appended before fan-out) — the client's replace-on-history
+            // protocol renders that seam gapless and duplicate-free. The
+            // reverse order (snapshot, then register) would lose any frame
+            // broadcast in between: a real gap the client could never patch.
+            _clients[id] = conn;
+
+            // Bootstrap: the retained chart history (so the consensus chart is
+            // full the moment the page opens — and a reconnecting page has its
+            // gap patched), then the most recent full frame so the cards and
+            // table render immediately.
+            var snapshot = _history.Snapshot();
             if (snapshot.Length > 0)
             {
                 try
                 {
                     var bundle = JsonSerializer.Serialize(
                         new { type = "history", points = snapshot }, JsonOptions);
-                    await socket.SendAsync(Encoding.UTF8.GetBytes(bundle),
-                        WebSocketMessageType.Text, true, _lifetime.Token);
+                    conn.Outbox.Writer.TryWrite(Encoding.UTF8.GetBytes(bundle));
                 }
-                catch { /* client vanished between accept and first send */ }
+                catch { /* serialization failure must not fault the handler */ }
             }
 
             var last = _lastFrameJson;
             if (last is not null)
-            {
-                try
-                {
-                    await socket.SendAsync(Encoding.UTF8.GetBytes(last),
-                        WebSocketMessageType.Text, true, _lifetime.Token);
-                }
-                catch { /* client vanished between accept and first send */ }
-            }
+                conn.Outbox.Writer.TryWrite(Encoding.UTF8.GetBytes(last));
 
             // Drain incoming messages to observe the close handshake. The data
             // protocol stays one-directional (server -> browser); the only
@@ -248,6 +353,11 @@ namespace SignalConvergence.Web
             finally
             {
                 _clients.TryRemove(id, out _);
+                // Let the writer drain what's queued and exit before the
+                // socket leaves scope; sends to a closed peer fault harmlessly
+                // inside the loop.
+                conn.Outbox.Writer.TryComplete();
+                try { await conn.Writer; } catch { }
             }
         }
 
@@ -284,10 +394,11 @@ namespace SignalConvergence.Web
 
         public async ValueTask DisposeAsync()
         {
-            _lifetime.Cancel();
-            foreach (var (_, socket) in _clients)
+            _lifetime.Cancel();   // writer loops observe this and exit
+            foreach (var (_, conn) in _clients)
             {
-                try { socket.Abort(); } catch { }
+                conn.Outbox.Writer.TryComplete();
+                try { conn.Socket.Abort(); } catch { }
             }
             _clients.Clear();
             await _app.DisposeAsync();

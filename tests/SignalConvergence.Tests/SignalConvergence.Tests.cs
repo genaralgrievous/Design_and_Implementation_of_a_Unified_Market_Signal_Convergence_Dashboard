@@ -178,6 +178,34 @@ namespace SignalConvergence.Tests
 
             Assert.Equal(50, result);
         }
+
+        [Fact]
+        public void Window_Eviction_Drops_Old_Extremes_From_The_Scale()
+        {
+            // The rolling window is what makes normalization *rolling*: once
+            // an extreme falls out of the window it must stop defining the
+            // scale. Window of 3 keeps the arithmetic inspectable by hand.
+            var norm = new RollingMinMaxNormalizer(window: 3);
+            norm.Normalize(10);
+            norm.Normalize(20);
+
+            Assert.Equal(100, norm.Normalize(30));   // window {10,20,30}
+            Assert.Equal(100, norm.Normalize(40));   // {20,30,40} — 10 evicted, still max
+            Assert.Equal(0, norm.Normalize(5));      // {30,40,5} — new min
+            // {40,5,35}: (35−5)/(40−5)×100
+            Assert.Equal(600.0 / 7.0, norm.Normalize(35), precision: 9);
+        }
+
+        [Fact]
+        public void Handles_Negative_Values_Symmetrically()
+        {
+            var norm = new RollingMinMaxNormalizer(window: 10);
+            norm.Normalize(-50);
+            norm.Normalize(50);
+
+            Assert.Equal(50, norm.Normalize(0));     // midpoint of [−50, 50]
+            Assert.Equal(0, norm.Normalize(-50));    // back at the minimum
+        }
     }
 
     public class SignalAggregatorTests
@@ -461,6 +489,63 @@ namespace SignalConvergence.Tests
                 newData = true;                           // feed recovers
                 ind.Compute(prices);
                 Assert.Equal(1.0, ind.FreshnessFactor());
+            }
+            finally { SignalClock.Reset(); }
+        }
+
+        [Fact]
+        public void Dropped_Arrivals_Decay_Freshness_Until_The_Next_Real_One()
+        {
+            // The evaluation harness drops 10% of scheduled feed arrivals
+            // (the feed stays quiet; EvaluationRunner.ArrivalDropoutProbability).
+            // Reproduce that mechanism deterministically — every 10th arrival
+            // dropped — and assert the exact contract: on a drop the indicator
+            // serves its cached value and freshness reads the decay formula;
+            // the next real arrival restores full freshness.
+            var simNow = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            SignalClock.Now = () => simNow;
+            try
+            {
+                var cadence = TimeSpan.FromSeconds(1);
+                var arrival = 0;
+                var value = 0.0;
+                var ind = new CadencedFeedIndicator("dropout", false, cadence, () =>
+                {
+                    arrival++;
+                    if (arrival % 10 == 0) return (0.0, false);   // the dropped 10%
+                    return (++value, true);
+                });
+                var prices = new List<double> { 1.0 };
+
+                var raws = new List<double>();
+                var freshness = new List<double>();
+                for (int i = 0; i < 30; i++)
+                {
+                    // One poll per pass, 2 s of simulated time apart — so a
+                    // dropped arrival leaves the cached value 2 s old, one
+                    // full second past the 1 s cadence.
+                    raws.Add(ind.Compute(prices));
+                    freshness.Add(ind.FreshnessFactor());
+                    simNow = simNow.AddSeconds(2);
+                }
+
+                for (int i = 0; i < 30; i++)
+                {
+                    if ((i + 1) % 10 == 0)
+                    {
+                        // Decay formula: 1 − (elapsed − cadence)/(3 × cadence)
+                        // = 1 − 1s/3s exactly one missed cadence in.
+                        Assert.Equal(2.0 / 3.0, freshness[i], precision: 9);
+                        Assert.Equal(raws[i - 1], raws[i]);   // cached value served
+                    }
+                    else
+                    {
+                        Assert.Equal(1.0, freshness[i]);      // real arrival: fresh
+                    }
+                }
+                // Recovery immediately after each drop: a new observation.
+                Assert.True(raws[10] > raws[9]);
+                Assert.True(raws[20] > raws[19]);
             }
             finally { SignalClock.Reset(); }
         }

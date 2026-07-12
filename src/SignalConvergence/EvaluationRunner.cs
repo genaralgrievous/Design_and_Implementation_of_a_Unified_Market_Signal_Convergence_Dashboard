@@ -126,7 +126,10 @@ namespace SignalConvergence.Evaluation
             try
             {
                 using var logger = new EvaluationLogger(
-                    outputPath, $"seed{seed}_ticks{ticks}");
+                    outputPath, $"seed{seed}_ticks{ticks}",
+                    new RunManifest(
+                        seed, ticks, WarmupTicks, TickInterval.TotalMilliseconds,
+                        includeStochastic ? "h2_extension" : "baseline"));
 
                 var prices = new List<double> { 100.0 };
                 long total = WarmupTicks + ticks;

@@ -126,10 +126,11 @@ The seven-indicator set below is the pre-registered H1/H3 evaluation spec (weigh
 │       ├── EvaluationRunner.cs            ← experimental apparatus (synthetic data spec)
 │       └── Program.cs                     ← entry point (live / simulated / evaluate modes)
 ├── tests/
-│   └── SignalConvergence.Tests/           ← xUnit test project (33 tests, including H2 proof)
+│   └── SignalConvergence.Tests/           ← xUnit test project (55 tests, including H2 proof)
 ├── analysis/
 │   ├── analyze_evaluation.py              ← Python pipeline: CSVs → figures + JSON summary
 │   └── requirements.txt                   ← pinned analysis dependencies
+├── data/                                  ← recorded real-tick samples for --replay (CSV + ILP)
 ├── runs/                                  ← experimental CSV data (one file per seed)
 ├── figures/                               ← generated figures + evaluation_summary.json
 ├── docs/
@@ -176,6 +177,16 @@ dotnet run -- --live
 
 Connects to the Binance WebSocket for real BTC/USDT ticks and runs the same aggregation pipeline.
 
+### Replay recorded ticks (real data, no network required)
+
+```bash
+dotnet run -- --replay ../../data/sample_btcusdt_ticks.csv
+```
+
+Replays recorded market ticks through the exact live pipeline (same `DataService`, same aggregator). `data/sample_btcusdt_ticks.csv` is a committed recording of 1,000 real BTC/USDT trades (Binance REST API, ~5 minutes of market activity); a line-protocol sibling (`.ilp`) demonstrates the second supported format — CSV (`timestamp,symbol,price[,volume]`) and InfluxDB line protocol are auto-detected. Options: `--pace original|fixed|fast` (default `original` preserves the recorded inter-arrival timing; `fast` is the stress mode that exercises the bounded ingestion buffer's load shedding) and `--speed N` (e.g. `--speed 60` replays a 5-minute recording in ~5 seconds). Composable with `--web`.
+
+Ingestion is decoupled from processing by a bounded lock-free channel (capacity 4096, drop-oldest load shedding, shed count reported at exit): the source thread only ever hands off a tick and returns, so no aggregation pass, console write, or dashboard broadcast can stall the network/replay thread.
+
 ### Web dashboard
 
 ```bash
@@ -212,9 +223,12 @@ What the page makes visible:
 - **Two-pane history chart** on one shared time axis: FW/EW consensus above,
   zero-centered FW − EW divergence below, amber shading wherever a stale feed
   was present, right-edge value chips, and a crosshair readout (hover, or
-  focus + arrow keys). The server retains the last ~2 minutes of points and
-  replays them on connect, so a freshly opened page shows a full chart
-  immediately (and reconnect gaps are backfilled).
+  focus + arrow keys). The server retains the last ~2 minutes of points in a
+  lock-free ring and replays the full buffer on every connect, so a freshly
+  opened page shows a full chart immediately and reconnect gaps are
+  backfilled. Delivery is per-client isolated: each connection has its own
+  bounded send queue (drop-oldest), so a stalled browser sheds its own frames
+  instead of stalling the engine loop or other viewers.
 - **Freeze & inspect** — Space (or the header button) freezes the display for
   discussion while the engine keeps computing; frames keep buffering.
 - **Stream watchdog** — if frames stop arriving, the page dims itself and
@@ -230,7 +244,7 @@ What the page makes visible:
 dotnet test
 ```
 
-Thirty-three tests covering indicator math, the rolling normaliser, the freshness function, the aggregator's compositional behaviour, the paired-comparison decomposition, and the determinism of the evaluation harness. The `New_Indicator_Type_Plugs_In_Without_Changes` test is the executable proof of H2.
+Fifty-five tests covering indicator math, the rolling normaliser (including window-eviction edge cases), the freshness function, feed-dropout decay/recovery, the aggregator's compositional behaviour, the paired-comparison decomposition, the determinism of the evaluation harness, and the infrastructure boundaries: the bounded ingestion channel (conservation, FIFO ordering, drop-oldest shedding, non-blocking handoff under a 50k-tick burst), the file replay adapter (both formats, epoch-unit disambiguation, warmup/remainder split, pacing), the dashboard's lock-free history ring (snapshot consistency under a concurrent writer), and WebSocket backfill delivery (bootstrap ordering, gapless reconnect patching, slow-client shedding with isolation). The `New_Indicator_Type_Plugs_In_Without_Changes` test is the executable proof of H2.
 
 ### Run the evaluation pipeline
 

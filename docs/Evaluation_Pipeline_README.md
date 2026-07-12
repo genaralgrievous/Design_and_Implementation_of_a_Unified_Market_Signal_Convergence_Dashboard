@@ -63,6 +63,35 @@ This produces:
 The console output shows the verdict for each hypothesis. Save this output
 to a text file — you will quote specific numbers from it in the thesis.
 
+## Run manifests and the pre-registration guard
+
+Each harness run also writes a machine-readable sidecar beside its CSV —
+`run_seed42.csv` gets `run_seed42.meta.json` — containing the run identity
+(seed, tick counts, variant), the synthetic-data parameters, the
+harness-computed summary statistics, and the **pre-registered protocol**
+(the H1/H3 thresholds and the ≥5-seed rule, defined once in
+`PreRegisteredProtocol` in `EvaluationLogger.cs`).
+
+The analysis script uses the sidecars for three checks, each a hard error:
+
+1. **Look-ahead guard** — the thresholds in every sidecar must equal the
+   thresholds the script is about to apply. The goalposts cannot silently
+   move between data generation and analysis.
+2. **Integrity** — the script recomputes each run's summary statistics and
+   requires agreement with the sidecar; a mismatch means the CSV and its
+   manifest no longer describe the same run.
+3. **Consistency** — duplicate seeds and mixed variants
+   (baseline vs `h2_extension`) are rejected.
+
+CSVs without a sidecar (the original committed runs pre-date sidecars) are
+accepted with a "legacy artifact" warning; their metadata comes from the CSV
+trailer comments as before.
+
+`evaluation_summary.json` is versioned (`schema_version: "2.0"`) and is a
+strict superset of the original schema: every pre-existing key keeps its
+meaning and value (Chapter 4 quotations remain valid verbatim), with the
+protocol block, per-run provenance, and generation timestamp added.
+
 ## Configuration knobs
 
 Three thresholds in `analyze_evaluation.py` you may want to tune *before*
@@ -75,7 +104,11 @@ running the analysis (not after, to avoid p-hacking):
 
 If you change a threshold, document the change *and the reason* in the
 thesis evaluation chapter. Examiners notice when thresholds are tuned
-after seeing data.
+after seeing data. Note that the sidecar guard enforces this mechanically:
+analysis against existing sidecar-bearing runs fails if the script's
+thresholds no longer match the ones the data was generated under — a
+changed protocol requires regenerating the runs under the new protocol,
+which is exactly the paper trail pre-registration demands.
 
 ## What this pipeline does NOT do
 

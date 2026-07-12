@@ -13,6 +13,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The test project exercises internal delivery types (HistoryRing) -->
+    <InternalsVisibleTo Include="SignalConvergence.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Dashboard static assets must sit next to the binary so the web mode
          works regardless of the working directory it is launched from -->
     <None Include="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />

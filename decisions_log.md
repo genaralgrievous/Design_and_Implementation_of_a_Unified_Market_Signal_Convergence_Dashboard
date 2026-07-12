@@ -478,3 +478,208 @@ on a boundary. Ribbon tooltip now names the thresholds and their source.
 **Verified:** served HTML/CSS/JS carry the new markup; a 45-second WS
 capture streamed only known regime labels; sample FW 45.3 sits in the
 Neutral zone (≥45) as labeled. Build clean, 38/38 tests pass.
+
+
+## 2026-07-11 — Ingestion handoff decoupled (bounded channel) + file replay adapter (Step 1 of infra plan)
+
+**Context:** Reference-notebook query (per CLAUDE.md rule) prescribed bounded
+lock-free buffers between ingestion and processing, with load shedding that
+favors the freshest data. Inspection of the existing handoff found three
+defects: (1) console I/O ran on the Binance WebSocket receive thread
+(`onTick` → `TickReceived` → `Console.Write`), so a slow terminal could stall
+the network read loop; (2) `System.Threading.Timer` could re-enter
+`RecomputeConsensus` if a pass exceeded 250 ms — `SignalAggregator` and its
+normalizer queues are not thread-safe; (3) `_prices.RemoveAt(0)` was O(n) per
+tick. Separately, the live pipeline had never processed anything but
+synthetic or ephemeral data (threat to validity).
+
+**Chose:** `DataService` reworked around a bounded `Channel<Tick>` (capacity
+4096 ≈ 10–40x Binance burst headroom; `SingleReader`; `DropOldest` load
+shedding with an `Interlocked` shed counter surfaced as `DroppedTickCount` —
+observable, never silent). The source thread's only obligation is a
+non-blocking `TryWrite`. A single `PeriodicTimer`-driven processing loop owns
+all mutable state (circular 500-price window + reused snapshot array — O(1)
+eviction, no per-cycle allocation), drains the channel (capped per cycle so a
+fast producer cannot starve the consensus cadence), recomputes consensus, and
+exits only after a completed source is fully drained. Locks eliminated rather
+than optimized; timer reentrancy structurally impossible. New
+`FileReplayDataSource` (third acquisition strategy): auto-detects CSV
+(`timestamp,symbol,price[,volume]`, epoch s/ms/µs/ns or ISO-8601) vs InfluxDB
+line protocol; skips `#` comments and one header silently, counts other bad
+lines in `MalformedLineCount`; paces `original` (wall-clock-anchored so error
+does not accumulate; gaps clamped to 5 s), `fixed`, or `fast` (stress mode);
+warmup prefix and replay remainder never overlap. Wired as `--replay <file>
+[--pace ...] [--speed N]`, composable with `--web`. Committed a real
+recording: 1,000 BTC/USDT trades from the Binance REST API (~299 s of market
+activity) as `data/sample_btcusdt_ticks.csv` + a 25-row `.ilp` sibling.
+
+**Alternatives rejected:** Kafka/Redpanda + Protobuf (out of thesis scope per
+the infrastructure gap analysis); unbounded channel (unbounded memory under a
+burst); `DropWrite`/`Wait` full-modes (would discard the newest price or
+reintroduce producer blocking); keeping the lock (still couples source thread
+to aggregation latency); any change to `SignalConvergence.cs` (its empty diff
+is the H2 evidence artifact) or to the evaluation path.
+
+**Verified:** Build clean; 38/38 tests pass. Fast replay: 1000/1000 ticks, 0
+malformed, 0 shed, consensus computed, clean natural shutdown. Original
+pacing at `--speed 60`: 5.8 s wall for a 298.8 s recording (≈4.98 s ideal +
+startup). ILP replay: 25/25. Evaluation apparatus untouched, proven
+empirically: fresh `--evaluate --seed 42` output matches the committed
+pre-registered `runs/run_seed42.csv` in the header, all 3000 data rows, and
+every trailer statistic (H1 1.6976, H3 0.9390) — the only differing line is
+the embedded `started_at` wall-clock stamp.
+
+
+## 2026-07-11 — Dashboard delivery decoupled: per-client outboxes + lock-free history ring (Step 2 of infra plan)
+
+**Context:** Reference-notebook query (per CLAUDE.md rule) prescribed a
+lock-free hot-tier ring so snapshot readers can never block the broadcast
+writer, bounded per-consumer queues with load shedding for slow consumers,
+and timestamp-keyed dedup for reconnect backfill. Inspection of
+`DashboardServer.cs` found the backfill path racy and slow clients
+mishandled: (1) a client was registered in `_clients` *before* its history
+bundle was sent, so a 250 ms `Broadcast` could call `SendAsync` concurrently
+with the bootstrap send on the same socket — WebSockets allow one outstanding
+send, so the loser threw and the client was dropped or bootstrapped with a
+gap; (2) every broadcast spawned a fire-and-forget send per client, so any
+send outliving one cycle collided with the next and got the client
+disconnected mid-hiccup instead of buffered; (3) history was a Queue behind a
+lock shared by the broadcast path and connect snapshots. The client protocol
+(app.js) already had the right dedup shape: a history message *replaces* the
+chart ring, and the first live frame pops an exact-timestamp tail duplicate.
+
+**Chose:** Mirror the Step 1 ingestion boundary on the egress side. Broadcast
+now never touches a socket: it appends one point to a new `HistoryRing`
+(seqlock — two interlocked increments per write, writer never blocks on
+readers; readers retry, which at 4 Hz effectively never happens) and
+`TryWrite`s the serialized frame into each client's bounded FIFO outbox
+(capacity 256 ≈ 64 s, `DropOldest`, sheds observable via `ShedFrameCount`).
+One writer task per client drains its outbox serially — exactly one
+outstanding `SendAsync` per socket by construction, strict FIFO ordering.
+Bootstrap goes through the same outbox: register first, then snapshot; a
+frame broadcast in between lands before the history bundle *and* inside it
+(history is appended before fan-out), which the client's replace-on-history
+protocol renders gapless and duplicate-free. The reverse order would lose
+frames irrecoverably. No client-side changes needed.
+
+**Alternatives rejected:** snapshot-then-register (loses frames broadcast in
+the window — an unpatchable gap); per-frame sequence numbers in the protocol
+(replace-on-history already dedups; would change the wire format for
+nothing); keeping the lock on history (writer must never wait on a
+connecting client); unbounded outboxes (a stalled browser would grow server
+memory without bound); disconnecting slow clients (a laggy viewer should
+shed frames, not lose the session — the watchdog + backfill make shedding
+invisible anyway).
+
+**Verified:** Build clean; 38/38 tests pass. Live WebSocket probe against
+`--simulated --web`: (T1) fresh connection receives the history bundle first
+(24 points), then a live frame, then 12 frames in 2.9 s — 4 Hz cadence
+intact; (T2) after a hard socket drop and 3 s gap, the reconnect received the
+full grown buffer (47 ≥ 24 points) whose newest point was 0.0 s old — gap
+patched to now; (T3) a peer that never read from its socket left a healthy
+client's stream untouched (12 frames in 2.9 s). Engine files untouched:
+`SignalConvergence.cs` diff remains empty (H2 evidence artifact).
+
+
+## 2026-07-11 — Evaluation artifacts: run-manifest sidecars, look-ahead guard, summary schema v2 (Step 3 of infra plan)
+
+**Context:** Reference-notebook query (per CLAUDE.md rule) on experiment
+pipelines: batch in memory and flush once (the logger already did exactly
+this — write-on-Dispose was kept); keep GC pressure down in the write path;
+and, load-bearing for this step, pre-registered parameters must travel WITH
+the run artifacts so analysis cannot drift after seeing data. Inspection
+found the thresholds lived only as constants in analyze_evaluation.py, run
+metadata only as fragile `# key=value` CSV trailer comments, and
+evaluation_summary.json unversioned with no protocol provenance.
+
+**Chose:** (1) `EvaluationLogger.Dispose` rewritten allocation-conscious —
+values formatted via `TryFormat` into a stackalloc span through one reused
+StringBuilder, 1 MB writer buffer, BOM-less UTF-8 — under a hard byte-
+identity constraint, since the committed `runs/` CSVs are the pre-registered
+evidence. (2) New `PreRegisteredProtocol` constants in the apparatus itself
+(H1 3.0, H3 1.05, ≥5 seeds, H2 criterion) and a `.meta.json` sidecar per run
+(seed, spec, variant, protocol, harness-computed summary stats) — additive;
+the CSV format is untouched. (3) analyze_evaluation.py ingests sidecars with
+three hard-error checks: look-ahead guard (sidecar protocol must equal the
+script's), integrity (recomputed stats must match the manifest), consistency
+(no duplicate seeds, no mixed variants); legacy CSVs without sidecars load
+with a warning via trailer parsing. (4) evaluation_summary.json versioned
+(schema 2.0) as a strict superset: all pre-existing keys keep meaning and
+value, so Chapter 4 verbatim quotations stay valid; adds protocol block,
+per-run provenance, generation timestamp. Committed
+figures/evaluation_summary.json and figures_h2/ refreshed under the new
+schema after proving value identity.
+
+**Alternatives rejected:** Parquet for run artifacts (notebook recommends it
+in general, but changing the artifact format would invalidate the byte-
+reproducibility of the pre-registered runs mid-defence-prep — documented as
+future work instead); async/streaming writes during the run loop (the
+existing buffer-everything-write-once design already never blocks the
+harness and is simpler to reason about for determinism); fabricating
+sidecars for the committed 2026-07-03 runs (a sidecar stamped today beside
+data generated then would be provenance theater — legacy runs stay legacy).
+
+**Verified:** Build clean; 38/38 tests. Fresh `--evaluate --seed 42` CSV
+differs from the committed run on exactly one line — the `started_at` wall
+clock (even `duration_seconds` matched). Analysis over committed legacy
+`runs/`: summary v2 shares every key/value with the committed summary
+(deep-compare: zero differences), and all three regenerated PNGs are
+byte-identical (pinned matplotlib 3.10.8/pandas 2.3.3/numpy 2.2.6 match
+requirements.txt). Five fresh sidecar-bearing runs (seeds 42–46): 5 sidecars
+detected, zero warnings, identical shared values. Tamper tests both rejected
+with exit 1: threshold 3.0→2.5 tripped the look-ahead guard;
+consensus_fw_std_dev 99.9 tripped the integrity check (recomputed 19.62).
+BOM robustness fixed in load_sidecar (utf-8-sig) after the tamper harness
+itself exposed it. runs_h2 (1 legacy run) still reports INCONCLUSIVE with
+identical shared values; figures_h2 refreshed.
+
+## 2026-07-11 — Test suite expanded to the infrastructure boundaries: 38 → 55 (Step 4 of infra plan)
+
+**Context:** Steps 1–3 added three concurrency-bearing seams — the bounded
+ingestion channel, the seqlock history ring with per-client outboxes, and
+the file replay source — none of which had a single test. The existing 38
+tests cover the signal engine (aggregator, normalizer, indicators,
+evaluation determinism) but stop at the engine boundary. Step 4 of the
+infrastructure plan: assert thread-safety and delivery properties of the
+new plumbing, plus the requested normalizer edge cases and the 10%
+feed-dropout scenario, without touching the engine.
+
+**Chose:** 17 new tests (14 in a new InfrastructureTests.cs, 3 added to the
+existing engine suite), asserting properties rather than timings. Ingestion
+boundary (4): tick conservation under a 6000-tick burst (delivered + shed
+== produced, newest ticks survive, FIFO order), everything delivered when
+within capacity, producer handoff provably non-blocking against a stalled
+consumer (50k TryWrites bounded at 1 s — generous on purpose: proves
+non-blocking, not fast), and per-producer order preserved across 4
+concurrent producers. FileReplayDataSource (5): CSV variants with
+malformed-line counting, ILP tags/fields/fallbacks, epoch-unit
+disambiguation (s/ms/µs/ns), strict warmup/remainder split at [t0, t0+5s)
+with zero lookback, and Original-vs-Fast pacing on a 1 s recording.
+HistoryRing (2): wraparound eviction oldest-first, and 200k appends racing
+two snapshot readers with a torn-read canary (the same counter written to
+Fw/Ew/Delta) — zero torn points, zero torn windows. Dashboard backfill (3):
+real in-process Kestrel plus real ClientWebSocket — full-buffer replay on
+connect and reconnect, gapless bootstrap seam under concurrent broadcasts
+(tail duplicates allowed, skips forbidden), and a stalled client shedding
+frames (ShedFrameCount > 0) while a healthy client still bootstraps. Engine
+suite (3): normalizer window eviction with hand-checkable window-of-3
+arithmetic (old extremes leave the scale), negative-value symmetry, and the
+10% dropout scenario as a deterministic mechanism test — every 10th arrival
+dropped under a virtual clock, freshness exactly 2/3 at each drop, cached
+raw reused, recovery on the next real arrival. One InternalsVisibleTo line
+lets the tests exercise HistoryRing directly.
+
+**Alternatives rejected:** reflection into private state (brittle, couples
+tests to field names — the InternalsVisibleTo line is honest about the
+boundary); mocking the WebSocket layer for backfill tests (the bugs these
+guard against — bootstrap ordering, concurrent sends — live in the real
+socket path, so the tests boot the real server on a free port); asserting
+the 10% dropout statistically over random drops (flaky by construction —
+the deterministic every-10th variant pins exact freshness values instead);
+tight latency bounds (timing asserts on shared hardware produce false
+reds — bounds sit an order of magnitude above expected).
+
+**Verified:** Build clean. 55/55 pass, run twice back-to-back to shake out
+timing flakiness (~2 s per full run). Engine untouched: SignalConvergence.cs
+diff still empty (H2 evidence artifact). README test counts corrected
+(stale 33 → 55 in the repo tree line and Getting Started).

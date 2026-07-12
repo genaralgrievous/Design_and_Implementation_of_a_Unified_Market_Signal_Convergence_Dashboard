@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -15,9 +16,13 @@ namespace SignalConvergence
     /// Runnable console demo that wires the full signal convergence pipeline:
     ///   data source → data service → aggregator → seven indicators → console UI.
     ///
-    /// Three run modes:
+    /// Four run modes:
     ///   --live          connects to Binance WebSocket for real BTC/USDT ticks
     ///   --simulated     generates synthetic ticks locally (no network needed)
+    ///   --replay F      replays recorded ticks from a CSV or InfluxDB
+    ///                   line-protocol file through the same live pipeline
+    ///                   (--pace original|fixed|fast, --speed N; a real
+    ///                   recorded sample ships in data/)
     ///   --evaluate      runs the thesis evaluation harness and writes a CSV
     ///                   (--ticks N --seed S --output path)
     ///
@@ -59,8 +64,15 @@ namespace SignalConvergence
                 return;
             }
 
-            var mode = args.Contains("--live") ? "live" : "simulated";
-            var symbol = mode == "live" ? "BTCUSDT" : "DEMO";
+            var replayPath = StringArg(args, "--replay", "");
+            var mode = replayPath.Length > 0 ? "replay"
+                : args.Contains("--live") ? "live" : "simulated";
+            var symbol = mode switch
+            {
+                "live" => "BTCUSDT",
+                "replay" => Path.GetFileName(replayPath),
+                _ => "DEMO",
+            };
 
             DashboardServer? server = null;
             if (args.Contains("--web"))
@@ -91,6 +103,8 @@ namespace SignalConvergence
 
             if (mode == "live")
                 await RunLiveMode(aggregator, symbol, server, cts.Token);
+            else if (mode == "replay")
+                await RunReplayMode(aggregator, replayPath, args, server, cts.Token);
             else
                 await RunSimulatedMode(aggregator, server, cts.Token);
 
@@ -364,6 +378,15 @@ namespace SignalConvergence
             return i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback;
         }
 
+        private static double DoubleArg(string[] args, string name, double fallback)
+        {
+            var i = Array.IndexOf(args, name);
+            return i >= 0 && i + 1 < args.Length
+                && double.TryParse(args[i + 1], NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var v)
+                ? v : fallback;
+        }
+
         private static async Task RunLiveMode(
             SignalAggregator aggregator, string symbol, DashboardServer? server,
             CancellationToken ct)
@@ -397,6 +420,61 @@ namespace SignalConvergence
                     warmupLookback: TimeSpan.FromHours(2), ct);
             }
             catch (OperationCanceledException) { }
+        }
+
+        private static async Task RunReplayMode(
+            SignalAggregator aggregator, string path, string[] args,
+            DashboardServer? server, CancellationToken ct)
+        {
+            if (!File.Exists(path))
+            {
+                Console.WriteLine($"Replay file not found: {Path.GetFullPath(path)}");
+                return;
+            }
+
+            var pacing = StringArg(args, "--pace", "original").ToLowerInvariant() switch
+            {
+                "fixed" => ReplayPacing.Fixed,
+                "fast" => ReplayPacing.Fast,
+                _ => ReplayPacing.Original,
+            };
+            var speed = DoubleArg(args, "--speed", 1.0);
+
+            var source = new FileReplayDataSource(path, pacing, speed);
+            var service = new DataService(source, aggregator,
+                aggregationInterval: TimeSpan.FromMilliseconds(250));
+
+            var lastPrice = 0.0;
+            var lastSymbol = Path.GetFileName(path);
+            service.TickReceived += tick =>
+            {
+                lastPrice = tick.Price;
+                lastSymbol = tick.Symbol;
+                Console.Write(FormattableString.Invariant($"\r[tick] {tick.Symbol} {tick.Price,12:F2}  "));
+            };
+
+            service.ConsensusUpdated += score =>
+                Console.WriteLine($"  → consensus: {FormatScore(score)}");
+
+            if (server is not null)
+                service.BreakdownUpdated += breakdown =>
+                    server.Broadcast(BuildFrame("replay", lastSymbol, lastPrice, "replay", breakdown));
+
+            Console.WriteLine(FormattableString.Invariant(
+                $"Replaying {path} (pace: {pacing}, speed: {speed}x). Press Ctrl+C to stop."));
+            Console.WriteLine();
+
+            try
+            {
+                // Warmup zero: the window fills organically from the replay
+                // itself; consensus starts once 30 prices have accumulated.
+                await service.StartAsync("REPLAY", warmupLookback: TimeSpan.Zero, ct);
+            }
+            catch (OperationCanceledException) { }
+
+            Console.WriteLine();
+            Console.WriteLine(FormattableString.Invariant(
+                $"Replay finished: {source.EmittedTickCount} ticks replayed, {source.MalformedLineCount} malformed lines skipped, {service.DroppedTickCount} ticks shed by the ingestion buffer."));
         }
 
         private static async Task RunSimulatedMode(

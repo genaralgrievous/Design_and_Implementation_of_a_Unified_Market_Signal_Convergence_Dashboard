@@ -3,9 +3,51 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.Json;
 
 namespace SignalConvergence.Evaluation
 {
+    /// <summary>
+    /// The pre-registered evaluation protocol — thresholds committed in
+    /// writing before any experiment was run (README "Three falsifiable
+    /// hypotheses"; thesis Section 4.1). Defined in the apparatus itself so
+    /// every run artifact carries the protocol it was generated under: the
+    /// Python analysis cross-checks its own constants against each run's
+    /// sidecar and fails loudly on any mismatch, so the goalposts cannot
+    /// silently move after the data has been seen (look-ahead guard).
+    /// </summary>
+    public static class PreRegisteredProtocol
+    {
+        /// <summary>H1 supported if max/min per-indicator normalized stddev ratio is below this.</summary>
+        public const double H1MaxToMinStdDevRatioThreshold = 3.0;
+
+        /// <summary>H3 supported if median EW/FW consensus stddev ratio exceeds this
+        /// (a ratio of standard deviations, not variances).</summary>
+        public const double H3StdDevRatioThreshold = 1.05;
+
+        /// <summary>Minimum independent seeds before any H1/H3 verdict may be declared.</summary>
+        public const int MinRunsForVerdict = 5;
+
+        /// <summary>H2 is structural, not statistical.</summary>
+        public const string H2Criterion =
+            "empty git diff on the aggregation engine (SignalConvergence.cs) "
+            + "after registering a novel indicator at the composition root";
+    }
+
+    /// <summary>
+    /// Machine-readable identity of one evaluation run, emitted as a
+    /// .meta.json sidecar beside the CSV so downstream analysis gets run
+    /// parameters and the pre-registered protocol from the artifact itself
+    /// rather than from comment-trailer parsing or hardcoded assumptions.
+    /// </summary>
+    public sealed record RunManifest(
+        int Seed,
+        int RecordedTicks,
+        int WarmupTicks,
+        double TickIntervalMs,
+        string Variant);
+
     /// <summary>
     /// One captured aggregation cycle. The indicator dictionary is keyed by
     /// short CSV-safe keys (rsi, macd, bb, mom, vix, pe, adv) rather than
@@ -38,11 +80,20 @@ namespace SignalConvergence.Evaluation
         private readonly List<TickRecord> _records = new();
         private readonly DateTime _startedAt = DateTime.UtcNow;
         private readonly string _runId;
+        private readonly RunManifest? _manifest;
 
-        public EvaluationLogger(string outputPath, string runId)
+        private static readonly JsonSerializerOptions SidecarJson = new()
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        };
+
+        public EvaluationLogger(string outputPath, string runId,
+                                RunManifest? manifest = null)
         {
             _outputPath = outputPath;
             _runId = runId;
+            _manifest = manifest;
         }
 
         public void Record(
@@ -72,8 +123,15 @@ namespace SignalConvergence.Evaluation
         {
             if (_records.Count == 0) return;
 
-            using var writer = new StreamWriter(_outputPath);
-            var culture = CultureInfo.InvariantCulture;
+            // Byte-identical to the original writer (the committed runs/ CSVs
+            // are the pre-registered evidence), but allocation-conscious: one
+            // reused row builder, values formatted straight into a stack
+            // buffer (no intermediate strings), one large write buffer. The
+            // run loop itself is never touched by I/O — everything is
+            // buffered in memory during the run and written here, once.
+            using var writer = new StreamWriter(_outputPath, append: false,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),   // no BOM, like StreamWriter's default
+                bufferSize: 1 << 20);
 
             // Header
             var indicatorNames = _records[0].Indicators.Keys.OrderBy(n => n).ToList();
@@ -89,25 +147,30 @@ namespace SignalConvergence.Evaluation
             writer.WriteLine(string.Join(",", header));
 
             // Rows
+            var row = new StringBuilder(256);
             foreach (var r in _records)
             {
-                var row = new List<string>
-                {
-                    r.Tick.ToString(culture),
-                    r.Timestamp.ToString("O", culture),
-                    r.Price.ToString("F6", culture),
-                    r.Regime
-                };
+                row.Clear();
+                row.Append(r.Tick).Append(',');
+                AppendInvariant(row, r.Timestamp);
+                row.Append(',');
+                AppendInvariant(row, r.Price, "F6");
+                row.Append(',').Append(r.Regime);
                 foreach (var name in indicatorNames)
                 {
                     var m = r.Indicators[name];
-                    row.Add(m.Raw.ToString("F6", culture));
-                    row.Add(m.Normalized.ToString("F6", culture));
-                    row.Add(m.Freshness.ToString("F4", culture));
+                    row.Append(',');
+                    AppendInvariant(row, m.Raw, "F6");
+                    row.Append(',');
+                    AppendInvariant(row, m.Normalized, "F6");
+                    row.Append(',');
+                    AppendInvariant(row, m.Freshness, "F4");
                 }
-                row.Add(r.ConsensusFreshnessWeighted.ToString("F4", culture));
-                row.Add(r.ConsensusEqualWeighted.ToString("F4", culture));
-                writer.WriteLine(string.Join(",", row));
+                row.Append(',');
+                AppendInvariant(row, r.ConsensusFreshnessWeighted, "F4");
+                row.Append(',');
+                AppendInvariant(row, r.ConsensusEqualWeighted, "F4");
+                writer.WriteLine(row);
             }
 
             // Append summary as a comment block for quick inspection.
@@ -124,6 +187,73 @@ namespace SignalConvergence.Evaluation
             writer.WriteLine(inv($"# consensus_ew_stddev={summary.ConsensusEqualWeightedStdDev:F4}"));
             writer.WriteLine(inv($"# h1_max_min_stddev_ratio={summary.H1MaxToMinStdDevRatio:F4}"));
             writer.WriteLine(inv($"# h3_stddev_ratio={summary.H3StdDevRatio:F4}"));
+
+            if (_manifest is not null)
+                WriteSidecar(summary, indicatorNames);
+        }
+
+        /// <summary>
+        /// Emits the .meta.json sidecar beside the CSV: run identity, the
+        /// synthetic-data parameters, the pre-registered protocol, and the
+        /// harness-computed summary statistics. Additive only — the CSV
+        /// itself (the pre-registered artifact format) is never altered.
+        /// </summary>
+        private void WriteSidecar(EvaluationSummary summary, List<string> indicatorNames)
+        {
+            var sidecar = new
+            {
+                SchemaVersion = "1.0",
+                Artifact = Path.GetFileName(_outputPath),
+                RunId = _runId,
+                _manifest!.Seed,
+                _manifest.RecordedTicks,
+                _manifest.WarmupTicks,
+                _manifest.TickIntervalMs,
+                _manifest.Variant,
+                Indicators = indicatorNames,
+                StartedAtUtc = _startedAt.ToString("O", CultureInfo.InvariantCulture),
+                PreRegisteredProtocol = new
+                {
+                    H1MaxMinStdDevRatioThreshold = PreRegisteredProtocol.H1MaxToMinStdDevRatioThreshold,
+                    H3StdDevRatioThreshold = PreRegisteredProtocol.H3StdDevRatioThreshold,
+                    MinRunsForVerdict = PreRegisteredProtocol.MinRunsForVerdict,
+                    H2Criterion = PreRegisteredProtocol.H2Criterion,
+                },
+                Summary = new
+                {
+                    TickCount = summary.TickCount,
+                    PerIndicatorNormalizedStdDev = summary.PerIndicatorContributionStdDev
+                        .ToDictionary(kv => kv.Key, kv => Math.Round(kv.Value, 6)),
+                    ConsensusFwStdDev = Math.Round(summary.ConsensusFreshnessWeightedStdDev, 6),
+                    ConsensusEwStdDev = Math.Round(summary.ConsensusEqualWeightedStdDev, 6),
+                    H1MaxMinStdDevRatio = Math.Round(summary.H1MaxToMinStdDevRatio, 6),
+                    H3StdDevRatio = Math.Round(summary.H3StdDevRatio, 6),
+                },
+            };
+
+            File.WriteAllText(
+                Path.ChangeExtension(_outputPath, ".meta.json"),
+                JsonSerializer.Serialize(sidecar, SidecarJson));
+        }
+
+        /// <summary>Format a double straight into a stack buffer — no
+        /// intermediate string allocation per value.</summary>
+        private static void AppendInvariant(StringBuilder sb, double value, string format)
+        {
+            Span<char> buf = stackalloc char[32];
+            if (value.TryFormat(buf, out var written, format, CultureInfo.InvariantCulture))
+                sb.Append(buf[..written]);
+            else
+                sb.Append(value.ToString(format, CultureInfo.InvariantCulture));
+        }
+
+        private static void AppendInvariant(StringBuilder sb, DateTime value)
+        {
+            Span<char> buf = stackalloc char[40];   // "O" round-trip is 28–33 chars
+            if (value.TryFormat(buf, out var written, "O", CultureInfo.InvariantCulture))
+                sb.Append(buf[..written]);
+            else
+                sb.Append(value.ToString("O", CultureInfo.InvariantCulture));
         }
     }
 
