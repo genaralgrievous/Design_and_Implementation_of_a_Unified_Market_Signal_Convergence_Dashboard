@@ -23,8 +23,17 @@ namespace SignalConvergence
     ///                   line-protocol file through the same live pipeline
     ///                   (--pace original|fixed|fast, --speed N; a real
     ///                   recorded sample ships in data/)
+    ///   --replay-questdb SYM  replays ticks previously recorded in QuestDB
+    ///                   for symbol SYM through the same pipeline
+    ///                   (--questdb-url, --questdb-table, --pace, --speed)
     ///   --evaluate      runs the thesis evaluation harness and writes a CSV
-    ///                   (--ticks N --seed S --output path)
+    ///                   (--ticks N --seed S --output path; add --regime for
+    ///                   the exploratory regime-weighting experiment, U1)
+    ///
+    /// Add --record-questdb to --live or --replay modes to persist the tick
+    /// stream to QuestDB over ILP/HTTP (--questdb-url, default
+    /// http://localhost:9000; --questdb-table, default "ticks"). Schema,
+    /// retention, and downsampling: docs/QuestDB_Persistence.md.
     ///
     /// Add --web [--port N] to --live or --simulated to serve the browser
     /// dashboard (default http://localhost:5088). The page renders the real
@@ -65,14 +74,36 @@ namespace SignalConvergence
             }
 
             var replayPath = StringArg(args, "--replay", "");
+            var replayDbSymbol = StringArg(args, "--replay-questdb", "");
             var mode = replayPath.Length > 0 ? "replay"
+                : replayDbSymbol.Length > 0 ? "replay-questdb"
                 : args.Contains("--live") ? "live" : "simulated";
             var symbol = mode switch
             {
                 "live" => "BTCUSDT",
                 "replay" => Path.GetFileName(replayPath),
+                "replay-questdb" => replayDbSymbol,
                 _ => "DEMO",
             };
+
+            // U3: persistence is an optional observer on the real acquisition
+            // modes — it subscribes to the tick stream and can never stall it.
+            QuestDbTickRecorder? recorder = null;
+            if (args.Contains("--record-questdb"))
+            {
+                if (mode == "simulated")
+                {
+                    Console.WriteLine(
+                        "--record-questdb needs --live, --replay, or --replay-questdb; ignoring.");
+                }
+                else
+                {
+                    var url = StringArg(args, "--questdb-url", "http://localhost:9000");
+                    var table = StringArg(args, "--questdb-table", "ticks");
+                    recorder = new QuestDbTickRecorder(url, table);
+                    Console.WriteLine($"Recording ticks to QuestDB at {url} (table: {table})");
+                }
+            }
 
             DashboardServer? server = null;
             if (args.Contains("--web"))
@@ -102,11 +133,20 @@ namespace SignalConvergence
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
             if (mode == "live")
-                await RunLiveMode(aggregator, symbol, server, cts.Token);
+                await RunLiveMode(aggregator, symbol, server, recorder, cts.Token);
             else if (mode == "replay")
-                await RunReplayMode(aggregator, replayPath, args, server, cts.Token);
+                await RunReplayMode(aggregator, replayPath, args, server, recorder, cts.Token);
+            else if (mode == "replay-questdb")
+                await RunQuestDbReplayMode(aggregator, replayDbSymbol, args, server, recorder, cts.Token);
             else
                 await RunSimulatedMode(aggregator, server, cts.Token);
+
+            if (recorder is not null)
+            {
+                await recorder.DisposeAsync();
+                Console.WriteLine(FormattableString.Invariant(
+                    $"QuestDB recording: {recorder.WrittenTickCount} rows written, {recorder.ShedTickCount} shed, {recorder.FailedBatchCount} failed batches."));
+            }
 
             if (server is not null) await server.DisposeAsync();
 
@@ -146,6 +186,21 @@ namespace SignalConvergence
                 "Breadth (adv/dec)", isInverse: false, TimeSpan.FromSeconds(5),
                 Intermittent("Breadth (adv/dec)", MockBreadthValue(), TimeSpan.FromSeconds(5)),
                 initialValue: 50.0), weight: 15, unit: "%");
+
+            // U2 extension: a sentiment-family feed added purely by
+            // configuration — no new indicator type, no engine change (the
+            // third extension mechanism beside the H2 new-type exercise).
+            // The put/call ratio reads as a fear gauge (high = defensive
+            // positioning), so it is inverse like VIX. Its 45 s demo cadence
+            // is the slowest in the system (the production cadence is daily),
+            // which stresses the freshness mechanism hardest: this row lives
+            // mid-decay and recovers slowest from an injected outage.
+            // Contrarian-at-extremes semantics are future work; the monotone
+            // inverse mapping mirrors how VIX is treated.
+            Register(aggregator, new CadencedFeedIndicator(
+                "Put/Call ratio", isInverse: true, TimeSpan.FromSeconds(45),
+                Intermittent("Put/Call ratio", MockPutCallFeed(), TimeSpan.FromSeconds(45)),
+                initialValue: 0.9), weight: 10, unit: "p/c", isExtension: true);
 
             Console.WriteLine("Registered indicators:");
             foreach (var (name, isStale, freshness) in aggregator.StalenessReport())
@@ -288,6 +343,21 @@ namespace SignalConvergence
             };
         }
 
+        private static Func<double> MockPutCallFeed()
+        {
+            // Simulates a CBOE-style equity put/call ratio drifting around its
+            // ~0.65–0.9 historical baseline; >1.0 reads as fear, <0.7 as
+            // complacency. Replace with a CBOE data adapter in production.
+            var rng = new Random();
+            var current = 0.9;
+            return () =>
+            {
+                current += (rng.NextDouble() - 0.5) * 0.12;
+                current = Math.Max(0.4, Math.Min(1.5, current));
+                return current;
+            };
+        }
+
         private static Func<double> MockBreadthValue()
         {
             var rng = new Random();
@@ -330,6 +400,12 @@ namespace SignalConvergence
 
         private static void RunEvaluateMode(string[] args)
         {
+            if (args.Contains("--regime"))
+            {
+                RunRegimeMode(args);
+                return;
+            }
+
             var ticks = IntArg(args, "--ticks", 3000);
             var seed = IntArg(args, "--seed", 42);
             var h2 = args.Contains("--h2");
@@ -365,6 +441,45 @@ namespace SignalConvergence
             Console.WriteLine($"CSV written: {fullPath}");
         }
 
+        /// <summary>U1 exploratory apparatus — regime-conditioned weighting.
+        /// --ticks is the MEASURED segment length; --train the HMM training
+        /// segment that precedes it. See RegimeExperiment for the protocol.</summary>
+        private static void RunRegimeMode(string[] args)
+        {
+            var ticks = IntArg(args, "--ticks", 1500);
+            var train = IntArg(args, "--train", 1500);
+            var seed = IntArg(args, "--seed", 42);
+            var output = StringArg(args, "--output",
+                $"runs_regime/run_regime_seed{seed}.csv");
+
+            var fullPath = Path.GetFullPath(output);
+            var dir = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            Console.WriteLine("=================================================");
+            Console.WriteLine("  Regime-weighting experiment (U1, exploratory)");
+            Console.WriteLine($"  train: {train}    measure: {ticks}    seed: {seed}");
+            Console.WriteLine("=================================================");
+            Console.WriteLine();
+
+            var s = RegimeExperiment.Run(ticks, train, seed, fullPath);
+
+            var inv = FormattableString.Invariant;
+            Console.WriteLine(inv($"HMM fit: {s.HmmIterations} EM iterations over {s.TrainingObservations} observations (LL {s.HmmLogLikelihood:F1})"));
+            Console.WriteLine("State mean volatility (percent/tick): " + string.Join("  ",
+                s.StateMeanVolatility.Select(v => v.ToString("F3", CultureInfo.InvariantCulture))));
+            Console.WriteLine(inv($"Turbulent-state share: {s.TurbulentShareInVolatileBlocks:P1} in volatile blocks vs {s.TurbulentShareElsewhere:P1} elsewhere"));
+            Console.WriteLine();
+            Console.WriteLine(inv($"Consensus stddev, static weights (EW): {s.StaticEwStdDev:F3}"));
+            Console.WriteLine(inv($"Consensus stddev, regime weights (EW): {s.RegimeEwStdDev:F3}"));
+            Console.WriteLine(inv($"U1 stddev ratio static/regime (EW):    {s.EwStdDevRatio:F3}"));
+            Console.WriteLine(inv($"Consensus stddev, static weights (FW): {s.StaticFwStdDev:F3}"));
+            Console.WriteLine(inv($"Consensus stddev, regime weights (FW): {s.RegimeFwStdDev:F3}"));
+            Console.WriteLine(inv($"U1 stddev ratio static/regime (FW):    {s.FwStdDevRatio:F3}"));
+            Console.WriteLine();
+            Console.WriteLine($"CSV written: {fullPath}");
+        }
+
         private static int IntArg(string[] args, string name, int fallback)
         {
             var i = Array.IndexOf(args, name);
@@ -389,7 +504,7 @@ namespace SignalConvergence
 
         private static async Task RunLiveMode(
             SignalAggregator aggregator, string symbol, DashboardServer? server,
-            CancellationToken ct)
+            QuestDbTickRecorder? recorder, CancellationToken ct)
         {
             using var http = new HttpClient();
             var source = new BinanceDataSource(http);
@@ -402,6 +517,7 @@ namespace SignalConvergence
                 lastPrice = tick.Price;
                 Console.Write(FormattableString.Invariant($"\r[tick] {tick.Symbol} {tick.Price,12:F2}  "));
             };
+            if (recorder is not null) service.TickReceived += recorder.Record;
 
             service.ConsensusUpdated += score =>
                 Console.WriteLine($"  → consensus: {FormatScore(score)}");
@@ -422,9 +538,17 @@ namespace SignalConvergence
             catch (OperationCanceledException) { }
         }
 
+        private static ReplayPacing ParsePacing(string[] args)
+            => StringArg(args, "--pace", "original").ToLowerInvariant() switch
+            {
+                "fixed" => ReplayPacing.Fixed,
+                "fast" => ReplayPacing.Fast,
+                _ => ReplayPacing.Original,
+            };
+
         private static async Task RunReplayMode(
             SignalAggregator aggregator, string path, string[] args,
-            DashboardServer? server, CancellationToken ct)
+            DashboardServer? server, QuestDbTickRecorder? recorder, CancellationToken ct)
         {
             if (!File.Exists(path))
             {
@@ -432,12 +556,7 @@ namespace SignalConvergence
                 return;
             }
 
-            var pacing = StringArg(args, "--pace", "original").ToLowerInvariant() switch
-            {
-                "fixed" => ReplayPacing.Fixed,
-                "fast" => ReplayPacing.Fast,
-                _ => ReplayPacing.Original,
-            };
+            var pacing = ParsePacing(args);
             var speed = DoubleArg(args, "--speed", 1.0);
 
             var source = new FileReplayDataSource(path, pacing, speed);
@@ -452,6 +571,7 @@ namespace SignalConvergence
                 lastSymbol = tick.Symbol;
                 Console.Write(FormattableString.Invariant($"\r[tick] {tick.Symbol} {tick.Price,12:F2}  "));
             };
+            if (recorder is not null) service.TickReceived += recorder.Record;
 
             service.ConsensusUpdated += score =>
                 Console.WriteLine($"  → consensus: {FormatScore(score)}");
@@ -471,6 +591,58 @@ namespace SignalConvergence
                 await service.StartAsync("REPLAY", warmupLookback: TimeSpan.Zero, ct);
             }
             catch (OperationCanceledException) { }
+
+            Console.WriteLine();
+            Console.WriteLine(FormattableString.Invariant(
+                $"Replay finished: {source.EmittedTickCount} ticks replayed, {source.MalformedLineCount} malformed lines skipped, {service.DroppedTickCount} ticks shed by the ingestion buffer."));
+        }
+
+        private static async Task RunQuestDbReplayMode(
+            SignalAggregator aggregator, string symbol, string[] args,
+            DashboardServer? server, QuestDbTickRecorder? recorder, CancellationToken ct)
+        {
+            var pacing = ParsePacing(args);
+            var speed = DoubleArg(args, "--speed", 1.0);
+            var url = StringArg(args, "--questdb-url", "http://localhost:9000");
+            var table = StringArg(args, "--questdb-table", "ticks");
+
+            using var source = new QuestDbReplayDataSource(url, table, symbol, pacing, speed);
+            var service = new DataService(source, aggregator,
+                aggregationInterval: TimeSpan.FromMilliseconds(250));
+
+            var lastPrice = 0.0;
+            var lastSymbol = symbol;
+            service.TickReceived += tick =>
+            {
+                lastPrice = tick.Price;
+                lastSymbol = tick.Symbol;
+                Console.Write(FormattableString.Invariant($"\r[tick] {tick.Symbol} {tick.Price,12:F2}  "));
+            };
+            if (recorder is not null) service.TickReceived += recorder.Record;
+
+            service.ConsensusUpdated += score =>
+                Console.WriteLine($"  → consensus: {FormatScore(score)}");
+
+            if (server is not null)
+                service.BreakdownUpdated += breakdown =>
+                    server.Broadcast(BuildFrame("replay", lastSymbol, lastPrice, "replay", breakdown));
+
+            Console.WriteLine(FormattableString.Invariant(
+                $"Replaying {symbol} from QuestDB at {url} table {table} (pace: {pacing}, speed: {speed}x). Press Ctrl+C to stop."));
+            Console.WriteLine();
+
+            try
+            {
+                await service.StartAsync(symbol, warmupLookback: TimeSpan.Zero, ct);
+            }
+            catch (OperationCanceledException) { }
+            catch (HttpRequestException ex)
+            {
+                Console.WriteLine();
+                Console.WriteLine($"QuestDB replay failed: {ex.Message}");
+                Console.WriteLine($"Is QuestDB running at {url}?");
+                return;
+            }
 
             Console.WriteLine();
             Console.WriteLine(FormattableString.Invariant(

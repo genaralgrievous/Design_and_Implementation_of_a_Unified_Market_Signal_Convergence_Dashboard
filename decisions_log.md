@@ -683,3 +683,132 @@ reds — bounds sit an order of magnitude above expected).
 timing flakiness (~2 s per full run). Engine untouched: SignalConvergence.cs
 diff still empty (H2 evidence artifact). README test counts corrected
 (stale 33 → 55 in the repo tree line and Getting Started).
+
+## 2026-07-17 — U1: Regime-conditioned weighting experiment (exploratory follow-up to the falsified H3)
+
+**Context:** H3 found freshness weighting does not reduce consensus
+variability (median EW/FW stddev ratio 0.953 < 1.05). A research pass over
+the SignalConvergence notebook (56 sources: HMM regime detection, factor
+models, ensemble combination) produced a diagnosis: naive weighting schemes
+fail under indicator multicollinearity and regime-dependent signal efficacy —
+freshness is a temporal-quality proxy, not an informational-quality proxy; a
+signal can be fresh but structurally uninformative in the current volatility
+state. The literature's remedy is a regime controller: filtered HMM state
+probabilities modulating the weights.
+
+**Chose:** New files only; the engine stays untouched. RegimeDetection.cs —
+a deterministic 3-state diagonal-Gaussian HMM (Baum–Welch EM, quantile-based
+initialization ranked by the volatility feature, states relabeled ascending
+by mean volatility so index 2 is always "turbulent"), an online filter
+exposing FILTERED probabilities only (smoothed probabilities condition on
+future data — the lookahead mistake the literature warns about), a feature
+extractor (percent log return + rolling 20-return sample stddev), and a
+RegimeWeightPolicy that applies probability-blended weights through the
+aggregator's existing public SetWeight seam. RegimeExperiment.cs — the
+paired apparatus: the exact H1/H3 synthetic specification shared as code
+(CreateBaselineIndicators extracted from EvaluationRunner; several members
+widened private→internal, zero behavioral change), TWO aggregators over the
+SAME indicator instances (the first pass per tick triggers any due feed
+arrival; the second serves the identical cache with identical LastUpdate at
+the identical virtual instant — only the weights differ), warmup → train
+(HMM fitted offline on training features only) → measure protocol. Own CSV
+schema + .meta.json sidecar in runs_regime/, marked exploratory — the
+pre-registered analyze_evaluation.py pipeline never sees these runs. CLI:
+--evaluate --regime [--train N]. Turbulent-state policy rotation (MACD
+20→10, Momentum 10→5, RSI 15→20, %B 15→20, VIX 15→20; rows sum to 100) is a
+demonstration fixture, not an optimized allocation.
+
+**Alternatives rejected:** modifying weights inside the aggregator (breaks
+the H2 evidence artifact; SetWeight already exists as the public seam);
+duplicating the synthetic spec in the new apparatus (two copies drift —
+extraction is provably behavior-identical instead); smoothed HMM inference
+(lookahead); EM with random restarts (non-reproducible; the volatility
+structure is strongly identifiable, quantile init suffices); an order-flow
+imbalance indicator (requires lossless L2/L3 book data where feed gaps can
+invert the inferred signal — beyond bachelor scope); on-chain metrics
+(daily/block cadence suits macro positioning, not a 250 ms loop);
+tree-ensemble aggregation (replaces the aggregation layer the thesis is
+about — future-work prose only).
+
+**Verified:** SignalConvergence.cs diff empty. The refactored harness
+regenerates runs/run_seed42.csv byte-identically (diff over everything but
+the two wall-clock trailer lines). 14 new tests: HMM filtered probabilities
+form a distribution, regime separation, bitwise-deterministic fit, monotone
+log-likelihood, volatility-ordered states, causal prefix-consistency;
+extractor arithmetic hand-checked; policy blending + public-seam steering;
+experiment determinism including artifact bytes; CSV/sidecar shape;
+volatile-block tracking. Five-seed run (42–46, train 1500 / measure 1500):
+the HMM tracks the synthetic volatile blocks at 98–100% turbulent-state
+occupancy vs ~2% elsewhere; regime weighting is more stable than static on
+EVERY seed — EW stddev ratio 1.006–1.018, median 1.015. Direction consistent
+(unlike H3's 0.953), magnitude below H3's 1.05 bar; reported honestly as an
+exploratory result.
+
+## 2026-07-17 — U2: Put/Call sentiment feed — extension by configuration only
+
+**Context:** The notebook research flagged sentiment as the cheapest new
+indicator FAMILY, and its production cadence (daily) makes it the strongest
+stress on the freshness mechanism — temporal heterogeneity is the point,
+not new math.
+
+**Chose:** No new type. A CadencedFeedIndicator registration at the demo
+composition root: "Put/Call ratio", inverse like VIX (high ratio = fear),
+45 s demo cadence (slowest in the system; production would be daily),
+weight 10, mock CBOE-style drift clamped to [0.4, 1.5], extension-tagged
+for the dashboard and automatically stallable for fault injection.
+Demo-only — the pre-registered evaluation spec is untouched. Monotone
+inverse mapping mirrors VIX; contrarian-at-extremes semantics documented as
+future work. This is the third extension-mechanism data point: new type
+(H2/Stochastic), new behavior through the public weight seam (U1), new feed
+purely by configuration (U2).
+
+**Alternatives rejected:** a PutCallRatioIndicator class (single-use
+abstraction over a solved problem — CadencedFeedIndicator IS the strategy
+for external feeds); FinBERT news sentiment (scraping + model-serving
+infrastructure, flagged as compute-heavy by the sources); registering it in
+the evaluation harness (touches the pre-registered spec for no H1/H3
+benefit).
+
+**Verified:** Demo startup lists nine indicators including Put/Call ratio;
+engine diff still empty; full suite green.
+
+## 2026-07-17 — U3: QuestDB persistence tier (record + replay), observer-only
+
+**Context:** The TSDB notebook's recommendations map one-to-one onto
+existing infrastructure: the replay source already speaks ILP, and the
+bounded drop-oldest channel pattern is established at the ingestion
+boundary. QuestDB at research scale: single node, WAL handles out-of-order
+natively, SYMBOL type instead of tag cardinality, ILP-over-HTTP for error
+reporting.
+
+**Chose:** QuestDbPersistence.cs, new file. QuestDbTickRecorder subscribes
+to DataService.TickReceived through its own bounded drop-oldest channel
+(capacity 65536) so persistence can never stall the engine loop — the same
+contract as the ingestion buffer; batches flush at 1,000 rows or a 1 s
+linger over ILP/HTTP (/write?precision=n, nanosecond timestamps via
+Ticks×100); flush failures are counted and reported once per failure streak,
+rows dropped, never thrown or retried (an observer of the pipeline, not a
+participant). QuestDbReplayDataSource is the fourth acquisition strategy:
+one /exp CSV export into a temp file (quotes stripped), then parsing,
+warmup-prefix consumption, and pacing delegate verbatim to
+FileReplayDataSource — one replay implementation, two storage backends.
+CLI: --record-questdb on the live/replay modes, --replay-questdb SYMBOL,
+--questdb-url / --questdb-table. Table auto-creates from ILP with daily
+partitions + WAL; retention (TTL 90 DAYS) and the 1-minute OHLC
+materialized view ship as SQL in docs/QuestDB_Persistence.md.
+
+**Alternatives rejected:** ILP over TCP (HTTP chosen for error reporting,
+retry semantics, transaction control — per the sources); client-side
+ordering (the WAL sorts out-of-order server-side); durability/retry queues
+(research tool — complexity without thesis value); a bespoke parser for the
+/exp CSV (delegation reuses the tested replay parser).
+
+**Verified:** 4 new tests against a real in-process Kestrel stub standing in
+for QuestDB: ILP line format and size-triggered batch ordering across
+requests; unreachable-database failures counted, never thrown; producer
+handoff provably non-blocking with a 100-slot buffer under 50k ticks of
+backpressure (sheds oldest, counted); export→warmup-split→stream replay
+with the symbol-filtered query asserted. 73/73 tests green. End-to-end
+against a live QuestDB instance pending Docker/binary availability on this
+machine — the two verification commands are documented in
+docs/QuestDB_Persistence.md.

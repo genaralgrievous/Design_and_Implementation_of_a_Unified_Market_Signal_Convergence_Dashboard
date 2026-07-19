@@ -41,16 +41,16 @@ namespace SignalConvergence.Evaluation
         public const int RegimeBlockTicks = 500;
         public static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(250);
 
-        private static readonly DateTime Epoch =
+        internal static readonly DateTime Epoch =
             new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
         private const double ArrivalJitterMin = 1.0;
         private const double ArrivalJitterMax = 3.0;
         private const double ArrivalDropoutProbability = 0.10;
 
-        private sealed record Regime(string Name, double Drift, double Volatility);
+        internal sealed record Regime(string Name, double Drift, double Volatility);
 
-        private static readonly Regime[] Schedule =
+        internal static readonly Regime[] Schedule =
         {
             new("trend_up",  +0.0012, 0.004),
             new("choppy",     0.0,    0.003),
@@ -60,10 +60,48 @@ namespace SignalConvergence.Evaluation
             new("volatile",   0.0,    0.012),
         };
 
-        private sealed class RunState
+        internal sealed class RunState
         {
             public long Tick;
             public Regime Current = Schedule[0];
+        }
+
+        /// <summary>
+        /// The pre-registered seven-indicator apparatus — indicators, feeds,
+        /// and weights exactly as specified above. Shared with the exploratory
+        /// regime experiment (RegimeExperiment.cs) so both experiments run the
+        /// identical synthetic specification through one code path, not a copy.
+        /// </summary>
+        internal static (IIndicator Indicator, double Weight)[] CreateBaselineIndicators(
+            int seed, RunState state)
+        {
+            // Cadences in ticks: VIX 15 s → 60, P/E 10 s → 40, Breadth 5 s → 20.
+            var vixFeed = MakeCadencedFeed(new Random(seed + 1000), state, 60, 18.0,
+                (rng, prev, regime) => Clamp(
+                    0.7 * prev + 0.3 * (regime.Volatility * 3500)
+                        + (rng.NextDouble() - 0.5) * 3.0, 9, 70));
+
+            var peFeed = MakeCadencedFeed(new Random(seed + 2000), state, 40, 22.0,
+                (rng, prev, _) => Clamp(
+                    prev + (rng.NextDouble() - 0.5) * 0.6, 8, 45));
+
+            var advFeed = MakeCadencedFeed(new Random(seed + 3000), state, 20, 50.0,
+                (rng, _, regime) => Clamp(
+                    50 + regime.Drift * 15000 + (rng.NextDouble() - 0.5) * 20, 5, 95));
+
+            return new (IIndicator, double)[]
+            {
+                (new RsiIndicator(14), 15),
+                (new MacdIndicator(12, 26), 20),
+                (new BollingerIndicator(20), 15),
+                (new MomentumIndicator(10), 10),
+                (new CadencedFeedIndicator(
+                    "VIX", isInverse: true, TimeSpan.FromSeconds(15), vixFeed, 18.0), 15),
+                (new CadencedFeedIndicator(
+                    "P/E ratio", isInverse: true, TimeSpan.FromSeconds(10), peFeed, 22.0), 10),
+                (new CadencedFeedIndicator(
+                    "Breadth (adv/dec)", isInverse: false, TimeSpan.FromSeconds(5), advFeed, 50.0), 15),
+            };
         }
 
         /// <param name="includeStochastic">
@@ -79,31 +117,9 @@ namespace SignalConvergence.Evaluation
             var state = new RunState();
             var priceRng = new Random(seed);
 
-            // Cadences in ticks: VIX 15 s → 60, P/E 10 s → 40, Breadth 5 s → 20.
-            var vixFeed = MakeCadencedFeed(new Random(seed + 1000), state, 60, 18.0,
-                (rng, prev, regime) => Clamp(
-                    0.7 * prev + 0.3 * (regime.Volatility * 3500)
-                        + (rng.NextDouble() - 0.5) * 3.0, 9, 70));
-
-            var peFeed = MakeCadencedFeed(new Random(seed + 2000), state, 40, 22.0,
-                (rng, prev, _) => Clamp(
-                    prev + (rng.NextDouble() - 0.5) * 0.6, 8, 45));
-
-            var advFeed = MakeCadencedFeed(new Random(seed + 3000), state, 20, 50.0,
-                (rng, _, regime) => Clamp(
-                    50 + regime.Drift * 15000 + (rng.NextDouble() - 0.5) * 20, 5, 95));
-
             var aggregator = new SignalAggregator();
-            aggregator.Register(new RsiIndicator(14), weight: 15);
-            aggregator.Register(new MacdIndicator(12, 26), weight: 20);
-            aggregator.Register(new BollingerIndicator(20), weight: 15);
-            aggregator.Register(new MomentumIndicator(10), weight: 10);
-            aggregator.Register(new CadencedFeedIndicator(
-                "VIX", isInverse: true, TimeSpan.FromSeconds(15), vixFeed, 18.0), weight: 15);
-            aggregator.Register(new CadencedFeedIndicator(
-                "P/E ratio", isInverse: true, TimeSpan.FromSeconds(10), peFeed, 22.0), weight: 10);
-            aggregator.Register(new CadencedFeedIndicator(
-                "Breadth (adv/dec)", isInverse: false, TimeSpan.FromSeconds(5), advFeed, 50.0), weight: 15);
+            foreach (var (indicator, weight) in CreateBaselineIndicators(seed, state))
+                aggregator.Register(indicator, weight);
 
             if (includeStochastic)
                 aggregator.Register(new StochasticIndicator(14, 3), weight: 10);
@@ -176,7 +192,7 @@ namespace SignalConvergence.Evaluation
         /// dropped. All randomness comes from the feed's own RNG, so the
         /// arrival pattern is fully determined by the seed.
         /// </summary>
-        private static Func<(double, bool)> MakeCadencedFeed(
+        internal static Func<(double, bool)> MakeCadencedFeed(
             Random rng, RunState state, int nominalTicks, double initialValue,
             Func<Random, double, Regime, double> nextValue)
         {
@@ -199,7 +215,7 @@ namespace SignalConvergence.Evaluation
             };
         }
 
-        private static double Clamp(double v, double lo, double hi)
+        internal static double Clamp(double v, double lo, double hi)
             => Math.Max(lo, Math.Min(hi, v));
 
         /// <summary>

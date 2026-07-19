@@ -91,7 +91,7 @@ consensus = Σ(contribution_i × weight_i × freshness_i) / Σ(weight_i × fresh
 
 ## Indicator registry
 
-The seven-indicator set below is the pre-registered H1/H3 evaluation spec (weights sum to 100). Stochastic is the H2 extensibility exercise — registered at both composition roots with zero changes to `SignalAggregator`, but deliberately excluded from the H1/H3 runs; it appears in the live/simulated demo (all eight rows) and in `--h2` evaluation runs only.
+The seven-indicator set below is the pre-registered H1/H3 evaluation spec (weights sum to 100). Stochastic is the H2 extensibility exercise — registered at both composition roots with zero changes to `SignalAggregator`, but deliberately excluded from the H1/H3 runs; it appears in the live/simulated demo (all nine rows) and in `--h2` evaluation runs only.
 
 | Indicator | Native scale | Inverse | Cadence¹ | Weight |
 |---|---|---|---|---|
@@ -103,10 +103,12 @@ The seven-indicator set below is the pre-registered H1/H3 evaluation spec (weigh
 | P/E ratio | ~8–45 (ratio) | Yes | 10 s nominal² | 10 |
 | Breadth (adv/dec) | ~5–95 (%) | No | 5 s nominal² | 15 |
 | Stochastic (14/3) | 0–100 (bounded oscillator) | No | every tick (250 ms) | 10³ |
+| Put/Call ratio | ~0.4–1.5 (ratio) | Yes | 45 s nominal² | 10⁴ |
 
 ¹ Cadence is the evaluation-harness specification (`EvaluationRunner.cs`); see footnote 2 for how the demo differs.
 ² External-feed cadences are nominal. The evaluation harness jitters each scheduled arrival ×[1.0, 3.0] and drops 10% of them entirely (feed stays stale). The live/simulated demo (`Program.cs`) jitters arrivals the same way but has no dropout.
 ³ **Stochastic is the H2 extension**, not part of the pre-registered spec — the seven weights above already sum to 100 without it. It is registered in the demo composition root (always on) and behind the evaluation harness's `--h2` flag (off by default).
+⁴ **Put/Call ratio is the U2 extension** — a sentiment-family feed added purely by configuration (no new indicator type, no engine change), demo composition root only. Its production cadence is daily; the 45 s demo cadence makes it the slowest feed in the system, so it exercises freshness decay hardest.
 
 ---
 
@@ -121,17 +123,22 @@ The seven-indicator set below is the pre-registered H1/H3 evaluation spec (weigh
 │   └── SignalConvergence/
 │       ├── SignalConvergence.cs           ← IIndicator + 7 indicators + aggregator + virtual clock
 │       ├── StochasticIndicator.cs         ← H2 novel indicator, added post-freeze
-│       ├── DataAcquisition.cs             ← IDataSource + Binance/AlphaVantage adapters
+│       ├── RegimeDetection.cs             ← U1: Gaussian HMM + filtered inference + weight policy
+│       ├── RegimeExperiment.cs            ← U1: paired regime-vs-static apparatus (exploratory)
+│       ├── DataAcquisition.cs             ← IDataSource + Binance/AlphaVantage/file-replay adapters
+│       ├── QuestDbPersistence.cs          ← U3: ILP/HTTP tick recorder + QuestDB replay source
+│       ├── DashboardServer.cs             ← Kestrel + WebSocket dashboard delivery
 │       ├── EvaluationLogger.cs            ← CSV logger + summary statistics
 │       ├── EvaluationRunner.cs            ← experimental apparatus (synthetic data spec)
-│       └── Program.cs                     ← entry point (live / simulated / evaluate modes)
+│       └── Program.cs                     ← entry point (live / simulated / replay / evaluate modes)
 ├── tests/
-│   └── SignalConvergence.Tests/           ← xUnit test project (55 tests, including H2 proof)
+│   └── SignalConvergence.Tests/           ← xUnit test project (73 tests, including H2 proof)
 ├── analysis/
 │   ├── analyze_evaluation.py              ← Python pipeline: CSVs → figures + JSON summary
 │   └── requirements.txt                   ← pinned analysis dependencies
 ├── data/                                  ← recorded real-tick samples for --replay (CSV + ILP)
 ├── runs/                                  ← experimental CSV data (one file per seed)
+├── runs_regime/                           ← U1 exploratory regime-experiment runs (own schema)
 ├── figures/                               ← generated figures + evaluation_summary.json
 ├── docs/
 │   ├── thesis/
@@ -144,6 +151,8 @@ The seven-indicator set below is the pre-registered H1/H3 evaluation spec (weigh
 │   ├── Defense_QA.md                      ← examiner Q&A preparation
 │   ├── Project_Introduction_Report v2.0.html  ← supervisor-facing report (open in browser)
 │   ├── Project_Continuation_Plan.md       ← phase-by-phase roadmap to defence
+│   ├── Progress_Plan_2026-07.md           ← July 2026 plan (Track 1 defence / Track 2 U1–U3)
+│   ├── QuestDB_Persistence.md             ← U3: schema, TTL, materialized view, CLI usage
 │   ├── Evaluation_Pipeline_README.md      ← end-to-end evaluation workflow
 │   └── Supervisor_Email_Draft.md          ← Phase A email draft
 └── forms/
@@ -244,7 +253,7 @@ What the page makes visible:
 dotnet test
 ```
 
-Fifty-five tests covering indicator math, the rolling normaliser (including window-eviction edge cases), the freshness function, feed-dropout decay/recovery, the aggregator's compositional behaviour, the paired-comparison decomposition, the determinism of the evaluation harness, and the infrastructure boundaries: the bounded ingestion channel (conservation, FIFO ordering, drop-oldest shedding, non-blocking handoff under a 50k-tick burst), the file replay adapter (both formats, epoch-unit disambiguation, warmup/remainder split, pacing), the dashboard's lock-free history ring (snapshot consistency under a concurrent writer), and WebSocket backfill delivery (bootstrap ordering, gapless reconnect patching, slow-client shedding with isolation). The `New_Indicator_Type_Plugs_In_Without_Changes` test is the executable proof of H2.
+Seventy-three tests covering indicator math, the rolling normaliser (including window-eviction edge cases), the freshness function, feed-dropout decay/recovery, the aggregator's compositional behaviour, the paired-comparison decomposition, the determinism of the evaluation harness, and the infrastructure boundaries: the bounded ingestion channel (conservation, FIFO ordering, drop-oldest shedding, non-blocking handoff under a 50k-tick burst), the file replay adapter (both formats, epoch-unit disambiguation, warmup/remainder split, pacing), the dashboard's lock-free history ring (snapshot consistency under a concurrent writer), and WebSocket backfill delivery (bootstrap ordering, gapless reconnect patching, slow-client shedding with isolation). U1 adds the regime machinery (HMM filtered probabilities form a distribution, regime separation, bitwise-deterministic fit, monotone EM likelihood, causal prefix-consistent filtering, weight-policy blending through the public seam, experiment reproducibility down to artifact bytes); U3 adds the QuestDB tier (ILP format and batch ordering, unreachable-database failure isolation, non-blocking shedding under backpressure, export→replay) against a real in-process HTTP stub. The `New_Indicator_Type_Plugs_In_Without_Changes` test is the executable proof of H2.
 
 ### Run the evaluation pipeline
 
@@ -261,6 +270,36 @@ python analyze_evaluation.py ../runs --output ../figures
 ```
 
 This produces three figures (`h1_normalization_distributions.png`, `h3_consensus_traces.png`, `h3_variance_comparison.png`) and a `evaluation_summary.json` with all numerical results. See `docs/Evaluation_Pipeline_README.md` for the full workflow.
+
+### Run the regime-weighting experiment (U1, exploratory)
+
+```bash
+cd src/SignalConvergence
+dotnet run -- --evaluate --regime --ticks 1500 --train 1500 --seed 42
+# ... repeat for seeds 43, 44, 45, 46 → runs_regime/
+```
+
+The exploratory follow-up to the falsified H3: a deterministic 3-state
+Gaussian HMM is fitted offline on a training segment, then its **filtered**
+(strictly causal) state probabilities modulate the indicator weights through
+the aggregator's public `SetWeight` seam — engine untouched. Both consensus
+series (static vs regime weights) are computed from identical inputs and
+compared by stddev ratio, mirroring the H3 methodology. Results (seeds
+42–46): the HMM occupies its turbulent state 98–100% of volatile-block ticks
+vs ~2% elsewhere; regime weighting is more stable on every seed (EW σ-ratio
+1.006–1.018, median 1.015 — consistent direction, below H3's 1.05 bar).
+
+### Persist and replay ticks with QuestDB (U3, optional)
+
+```bash
+dotnet run -- --replay ../../data/sample_btcusdt_ticks.csv --pace fast --record-questdb
+dotnet run -- --replay-questdb BTCUSDT --pace original --web
+```
+
+Recording is an observer on the tick stream (bounded drop-oldest buffer,
+batched ILP over HTTP) and can never stall the engine; replay exports once
+via `/exp` and delegates to the file-replay path. Schema, TTL retention, and
+the 1-minute materialized view: `docs/QuestDB_Persistence.md`.
 
 ---
 
@@ -289,6 +328,7 @@ Tracked phase-by-phase in `docs/Project_Continuation_Plan.md`. Current state:
 - ✅ **Phase 05** — Hypothesis evaluation complete: **H1 SUPPORTED** (ratio 1.65 < 3.0), **H2 SUPPORTED** (empty aggregator diff — `docs/H2_Evidence.md`), **H3 NOT SUPPORTED** (stddev ratio 0.953 < 1.05, reported honestly). Data in `runs/`, `runs_h2/`, `figures/`.
 - 🟡 **Phase 06** — All five chapters drafted in `docs/thesis/` (introduction, related work, architecture [reconstructed], evaluation, conclusion) — **pending supervisor confirmation of the framing (Phase A) and author revision**
 - 🟡 **Phase 07** — Defence preparation started: `docs/Defense_QA.md` (examiner Q&A); slide deck and demo recording pending
+- ✅ **Phase 08** — Post-evaluation exploratory extensions (July 2026, notebook-research-driven; see `docs/Progress_Plan_2026-07.md` and `decisions_log.md`): **U1** regime-conditioned weighting — deterministic 3-state Gaussian HMM, filtered probabilities driving weights through the public seam; 5 seeds: 98–100% turbulent-state occupancy in volatile blocks, static/regime EW σ-ratio median 1.015 (consistent > 1, exploratory). **U2** Put/Call sentiment feed added by configuration only. **U3** QuestDB record/replay tier. Engine diff still empty; 73 tests green.
 
 ---
 

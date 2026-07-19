@@ -1,0 +1,30 @@
+{
+  "schema_version": "regime-1.0",
+  "artifact": "run_regime_seed43.csv",
+  "seed": 43,
+  "train_ticks": 1500,
+  "measured_ticks": 1500,
+  "warmup_ticks": 200,
+  "tick_interval_ms": 250,
+  "variant": "regime_experiment_exploratory",
+  "note": "Exploratory follow-up to the falsified H3 \u2014 NOT part of the pre-registered H1\u2013H3 protocol.",
+  "hmm_states": 3,
+  "summary": {
+    "training_observations": 1500,
+    "hmm_iterations": 9,
+    "hmm_log_likelihood": 2593.558281,
+    "state_mean_volatility": [
+      0.167289,
+      0.230431,
+      0.688979
+    ],
+    "static_ew_std_dev": 17.780211,
+    "regime_ew_std_dev": 17.516823,
+    "ew_std_dev_ratio": 1.015036,
+    "static_fw_std_dev": 19.086528,
+    "regime_fw_std_dev": 18.853345,
+    "fw_std_dev_ratio": 1.012368,
+    "turbulent_share_in_volatile_blocks": 1,
+    "turbulent_share_elsewhere": 0.018
+  }
+}
